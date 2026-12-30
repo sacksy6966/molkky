@@ -1,482 +1,1293 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mölkky VR — Nordic Skittles</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { width: 100%; height: 100%; overflow: hidden; background: #18232b; font-family: system-ui, -apple-system, sans-serif; color: #f6f2e9; }
-    #hud {
-      position: fixed; top: 14px; left: 14px; z-index: 20;
-      background: rgba(24, 20, 16, 0.82); backdrop-filter: blur(8px);
-      border: 1px solid rgba(255,255,255,0.14); border-radius: 12px;
-      padding: 12px 14px; max-width: 340px; line-height: 1.4;
-    }
-    #hud h1 { font-size: 16px; margin-bottom: 4px; letter-spacing: 0.02em; }
-    #hud .stats { font-size: 13px; color: #e8d8b5; margin-bottom: 8px; }
-    #hud .controls { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-    button {
-      background: #c88a3b; color: #19120b; border: none; border-radius: 8px;
-      padding: 6px 10px; font-size: 12px; font-weight: 700; cursor: pointer;
-    }
-    button.secondary { background: rgba(255,255,255,0.14); color: #f6f2e9; }
-    button.danger { background: #a8383b; color: #fff; }
-    #hud .hint { font-size: 11px; color: #cbbca3; }
-    #overlay {
-      position: fixed; inset: 0; z-index: 30; display: none;
-      align-items: center; justify-content: center; background: rgba(0,0,0,0.58);
-    }
-    #overlay.show { display: flex; }
-    #overlay .card {
-      background: #241d16; border: 1px solid rgba(255,255,255,0.2);
-      border-radius: 14px; padding: 22px 26px; text-align: center; max-width: 360px;
-    }
-    #overlay h2 { font-size: 22px; margin-bottom: 8px; }
-    #overlay p { font-size: 14px; color: #e5d8c3; margin-bottom: 16px; }
-  </style>
-  <script type="importmap">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Mölkky VR — Nordic Skittles</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap');
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background: #87ceeb;
+            touch-action: none;
+            user-select: none;
+        }
+        #canvas-container {
+            width: 100%;
+            height: 100%;
+            position: relative;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        .hud-glass {
+            background: rgba(20, 28, 18, 0.72);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+        }
+        .power-track {
+            background: rgba(0, 0, 0, 0.45);
+            border: 2px solid rgba(255, 255, 255, 0.4);
+        }
+        .power-fill {
+            background: linear-gradient(90deg, #4ade80, #facc15, #f97316, #ef4444);
+            transition: width 0.04s linear;
+        }
+    </style>
+    <!-- ES Module Import Map for Three.js and cannon-es -->
+    <script type="importmap">
     {
-      "imports": {
-        "three": "https://unpkg.com/three@0.165.0/build/three.module.js",
-        "three/addons/": "https://unpkg.com/three@0.165.0/examples/jsm/",
-        "cannon-es": "https://unpkg.com/cannon-es@0.20.0/dist/cannon-es.js"
-      }
+        "imports": {
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/",
+            "cannon-es": "https://unpkg.com/cannon-es@0.20.0/dist/cannon-es.js"
+        }
     }
-  </script>
+    </script>
 </head>
 <body>
-  <div id="hud">
-    <h1>Mölkky VR</h1>
-    <div class="stats" id="statsText">Score: 0 / 50 · Misses: 0 · 3-Miss Rule: OFF</div>
-    <div class="controls">
-      <button id="toggleRuleBtn" class="secondary">3-Miss Rule: OFF</button>
-      <button id="resetBtn" class="secondary">Reset (R)</button>
-      <button id="endBtn" class="danger">Close Game</button>
+    <div id="canvas-container"></div>
+
+    <!-- Top HUD -->
+    <div class="fixed top-3 left-3 right-3 flex flex-wrap items-start justify-between gap-2 pointer-events-none z-20">
+        <!-- Score Panel -->
+        <div class="hud-glass text-white rounded-2xl px-4 py-3 shadow-xl pointer-events-auto min-w-[210px]">
+            <div class="flex items-center justify-between gap-3 mb-1">
+                <span class="text-xs font-bold uppercase tracking-wider text-amber-300">Mölkky</span>
+                <span id="mode-badge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/30 text-emerald-200">Solo</span>
+            </div>
+            <div id="hud-scores" class="space-y-1 text-sm font-semibold">
+                <div class="flex items-center justify-between gap-4">
+                    <span class="text-amber-200">P1</span>
+                    <span id="p1-score" class="text-lg font-extrabold">0 / 50</span>
+                </div>
+            </div>
+            <div class="mt-2 pt-2 border-t border-white/15 flex items-center justify-between text-xs text-white/80">
+                <span>Throws: <strong id="throw-count" class="text-white">0</strong></span>
+                <span>Misses: <strong id="miss-marks" class="text-rose-400 tracking-widest">---</strong></span>
+            </div>
+        </div>
+
+        <!-- Controls Panel -->
+        <div class="flex flex-wrap items-center gap-2 pointer-events-auto">
+            <button id="mode-toggle" class="hud-glass hover:bg-white/20 text-white text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl transition active:scale-95">
+                Mode: Solo
+            </button>
+            <button id="sound-toggle" class="hud-glass hover:bg-white/20 text-white text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl transition active:scale-95">
+                Sound: On
+            </button>
+            <button id="reset-btn" class="hud-glass hover:bg-rose-500/40 text-white text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl transition active:scale-95">
+                New Game
+            </button>
+        </div>
     </div>
-    <div class="hint">Desktop: Drag right to look, hold left-click to charge &amp; release to throw. VR: Grab/trigger to throw, A/X toggles 3-Miss rule, Exit VR button below board.</div>
-  </div>
 
-  <div id="overlay">
-    <div class="card">
-      <h2 id="overlayTitle">Game Over</h2>
-      <p id="overlayMessage">Play again?</p>
-      <button id="playAgainBtn">Play Again</button>
+    <!-- Bottom-center WebXR Button -->
+    <button id="vr-button" class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 px-6 py-3 rounded-2xl font-extrabold text-sm sm:text-base tracking-wide uppercase text-white bg-indigo-600/95 hover:bg-indigo-500 active:scale-95 transition shadow-2xl border-2 border-indigo-200/70 z-30">
+        ENTER VR
+    </button>
+
+    <!-- Status Toast Banner -->
+    <div id="status-banner" class="fixed top-24 left-1/2 -translate-x-1/2 hud-glass text-white px-5 py-2 rounded-full text-sm font-bold shadow-xl pointer-events-none opacity-0 transition-opacity duration-300 z-20 whitespace-nowrap">
+        Ready to throw!
     </div>
-  </div>
 
-  <script type="module">
-    import * as THREE from 'three';
-    import { VRButton } from 'three/addons/webxr/VRButton.js';
-    import * as CANNON from 'cannon-es';
+    <!-- Bottom Desktop Aim & Power Bar -->
+    <div id="desktop-hud" class="fixed bottom-4 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none z-20 w-[92%] max-w-md">
+        <div id="power-container" class="w-full h-5 rounded-full power-track overflow-hidden opacity-0 transition-opacity duration-150">
+            <div id="power-fill" class="h-full power-fill w-0 rounded-full"></div>
+        </div>
+        <div class="hud-glass text-white/90 text-xs sm:text-sm px-4 py-2 rounded-xl text-center shadow-lg">
+            Move mouse to aim • <strong>Hold Click</strong> to charge • <strong>Release</strong> to toss • Right-drag to look
+        </div>
+    </div>
 
-    const TARGET_SCORE = 50;
-    const RACK_FORMATION = [
-      [1, -0.36, 0], [2, 0.36, 0],
-      [3, -0.72, -0.62], [10, 0, -0.62], [4, 0.72, -0.62],
-      [5, -1.08, -1.24], [11, -0.36, -1.24], [12, 0.36, -1.24], [6, 1.08, -1.24],
-      [7, -0.72, -1.86], [9, 0, -1.86], [8, 0.72, -1.86]
-    ];
+    <!-- Win / Game Over Modal -->
+    <div id="end-modal" class="fixed inset-0 bg-black/50 backdrop-blur-sm hidden items-center justify-center z-30 p-4">
+        <div class="bg-[#1e2a1b] border border-amber-300/40 text-white rounded-3xl p-6 max-w-sm w-full text-center shadow-2xl">
+            <div id="end-emoji" class="text-5xl mb-2">🏆</div>
+            <h2 id="end-title" class="text-2xl font-extrabold text-amber-300 mb-1">Exact 50!</h2>
+            <p id="end-subtitle" class="text-sm text-white/80 mb-5">You won in 8 throws.</p>
+            <button id="modal-restart" class="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-base transition active:scale-95 shadow-lg">
+                Play Again
+            </button>
+        </div>
+    </div>
 
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x88b2cc);
-    scene.fog = new THREE.FogExp2(0x88b2cc, 0.025);
+    <script type="module">
+        import * as THREE from 'three';
+        import * as CANNON from 'cannon-es';
 
-    const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 120);
-    camera.position.set(0, 1.65, 3.8);
+        // ============================================================
+        // 1. AUDIO ENGINE (Web Audio API — zero external assets)
+        // ============================================================
+        const AudioFX = {
+            ctx: null,
+            enabled: true,
+            init() {
+                if (!this.ctx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) this.ctx = new AC();
+                }
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume().catch(() => {});
+                }
+            },
+            playClack(strength = 0.6) {
+                if (!this.enabled || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const vol = Math.min(0.65, Math.max(0.05, strength * 0.45));
+                // Hollow woody transient
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'triangle';
+                const baseFreq = 260 + Math.random() * 140;
+                osc.frequency.setValueAtTime(baseFreq * 1.4, now);
+                osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.65, now + 0.065);
+                gain.gain.setValueAtTime(vol, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+                osc.connect(gain).connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.095);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.xr.enabled = true;
-    document.body.appendChild(renderer.domElement);
+                // Short filtered noise burst for wood knock
+                const bufSize = Math.floor(this.ctx.sampleRate * 0.04);
+                const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+                const data = buf.getChannelData(0);
+                for (let i = 0; i < bufSize; i++) {
+                    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.25));
+                }
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = buf;
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.value = 950 + Math.random() * 500;
+                filter.Q.value = 2.0;
+                const ng = this.ctx.createGain();
+                ng.gain.setValueAtTime(vol * 0.6, now);
+                noise.connect(filter).connect(ng).connect(this.ctx.destination);
+                noise.start(now);
+            },
+            playThud(strength = 0.5) {
+                if (!this.enabled || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const vol = Math.min(0.45, Math.max(0.04, strength * 0.25));
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(110, now);
+                osc.frequency.exponentialRampToValueAtTime(42, now + 0.11);
+                gain.gain.setValueAtTime(vol, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+                osc.connect(gain).connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.13);
+            },
+            playScore(points) {
+                if (!this.enabled || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const notes = points >= 10 ? [523.25, 659.25, 783.99] : [440, 554.37];
+                notes.forEach((f, idx) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.value = f;
+                    const t = now + idx * 0.08;
+                    gain.gain.setValueAtTime(0.001, t);
+                    gain.gain.linearRampToValueAtTime(0.16, t + 0.02);
+                    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+                    osc.connect(gain).connect(this.ctx.destination);
+                    osc.start(t);
+                    osc.stop(t + 0.36);
+                });
+            },
+            playBuzz() {
+                if (!this.enabled || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(155, now);
+                osc.frequency.linearRampToValueAtTime(110, now + 0.25);
+                gain.gain.setValueAtTime(0.12, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+                osc.connect(gain).connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.3);
+            },
+            playWin() {
+                if (!this.enabled || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const chord = [523.25, 659.25, 783.99, 1046.5];
+                chord.forEach((f, idx) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.value = f;
+                    const t = now + idx * 0.11;
+                    gain.gain.setValueAtTime(0.001, t);
+                    gain.gain.linearRampToValueAtTime(0.22, t + 0.03);
+                    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
+                    osc.connect(gain).connect(this.ctx.destination);
+                    osc.start(t);
+                    osc.stop(t + 0.72);
+                });
+            }
+        };
 
-    const vrBtn = VRButton.createButton(renderer);
-    vrBtn.style.bottom = '18px';
-    vrBtn.style.left = '50%';
-    vrBtn.style.transform = 'translateX(-50%)';
-    document.body.appendChild(vrBtn);
+        // ============================================================
+        // 2. GAME STATE & OFFICIAL MÖLKKY CONSTANTS
+        // ============================================================
+        const PIN_RADIUS = 0.032;   // ~6.4 cm diameter
+        const PIN_HEIGHT = 0.175;   // ~17.5 cm tall
+        const BATON_RADIUS = 0.030;
+        const BATON_LENGTH = 0.24;
+        const RACK_Z = -4.0;        // 4 meters down the lane from throwing line (z=0)
 
-    scene.add(new THREE.HemisphereLight(0xfff6e5, 0x3b5234, 1.1));
-    const dirLight = new THREE.DirectionalLight(0xfff0d2, 1.5);
-    dirLight.position.set(6, 12, 6);
-    scene.add(dirLight);
+        // Official 4-row Mölkky wedge formation (closest to furthest):
+        // Row 1: 1, 2
+        // Row 2: 3, 10, 4
+        // Row 3: 5, 11, 12, 6
+        // Row 4: 7, 9, 8
+        const PIN_FORMATION = [
+            { num: 1,  row: 0, col: -0.5 },
+            { num: 2,  row: 0, col:  0.5 },
+            { num: 3,  row: 1, col: -1.0 },
+            { num: 10, row: 1, col:  0.0 },
+            { num: 4,  row: 1, col:  1.0 },
+            { num: 5,  row: 2, col: -1.5 },
+            { num: 11, row: 2, col: -0.5 },
+            { num: 12, row: 2, col:  0.5 },
+            { num: 6,  row: 2, col:  1.5 },
+            { num: 7,  row: 3, col: -1.0 },
+            { num: 9,  row: 3, col:  0.0 },
+            { num: 8,  row: 3, col:  1.0 },
+        ];
 
-    const groundMat = new THREE.MeshStandardMaterial({ color: 0x4f7744, roughness: 0.92 });
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), groundMat);
-    ground.rotation.x = -Math.PI / 2;
-    scene.add(ground);
+        const gameState = {
+            mode: 'solo', // 'solo' | '2p'
+            currentPlayer: 0,
+            players: [
+                { name: 'Player 1', score: 0, misses: 0, throws: 0, eliminated: false },
+                { name: 'Player 2', score: 0, misses: 0, throws: 0, eliminated: false }
+            ],
+            phase: 'ready', // 'ready' | 'charging' | 'thrown' | 'settling' | 'gameover'
+            lastResultText: 'Ready! Throw toward the pins.',
+            gameOverTitle: '',
+            gameOverHint: '',
+            gameOverTime: 0,
+            settleTimer: 0,
+            throwElapsed: 0,
+            lastSoundTime: 0
+        };
 
-    const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.82, 0) });
-    const groundBody = new CANNON.Body({ mass: 0, shape: new CANNON.Plane() });
-    groundBody.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
-    world.addBody(groundBody);
+        // ============================================================
+        // 3. THREE.JS SCENE, RENDERER & LIGHTING
+        // ============================================================
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x88c9f2);
+        scene.fog = new THREE.FogExp2(0x9bd2f2, 0.018);
 
-    // Floating 3D scoreboard + VR buttons
-    const boardCanvas = document.createElement('canvas');
-    boardCanvas.width = 1024;
-    boardCanvas.height = 512;
-    const boardCtx = boardCanvas.getContext('2d');
-    const boardTex = new THREE.CanvasTexture(boardCanvas);
-    const boardMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.6, 1.3),
-      new THREE.MeshBasicMaterial({ map: boardTex })
-    );
-    boardMesh.position.set(0, 2.1, -4.4);
-    scene.add(boardMesh);
+        const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.05, 120);
+        camera.position.set(0, 1.55, 0.85);
+        camera.lookAt(0, 0.25, RACK_Z);
 
-    const make3DButton = (label, color, x) => {
-      const c = document.createElement('canvas');
-      c.width = 512; c.height = 140;
-      const ctx = c.getContext('2d');
-      ctx.fillStyle = color;
-      ctx.fillRect(0, 0, 512, 140);
-      ctx.fillStyle = '#fff';
-      ctx.font = 'bold 46px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(label, 256, 70);
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 0.32), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) }));
-      mesh.position.set(x, 1.25, -4.35);
-      mesh.userData = { canvas: c, ctx, label, color };
-      scene.add(mesh);
-      return mesh;
-    };
+        // Camera rig for VR player positioning
+        const cameraRig = new THREE.Group();
+        cameraRig.position.set(0, 0, 0.55);
+        cameraRig.add(camera);
+        scene.add(cameraRig);
 
-    const vrRuleBtn = make3DButton('3-MISS: OFF', '#475569', -0.68);
-    const vrExitBtn = make3DButton('EXIT VR', '#a8383b', 0.68);
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.xr.enabled = true;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.08;
+        container.appendChild(renderer.domElement);
 
-    // Game state
-    let score = 0;
-    let misses = 0;
-    let threeMissRule = false;
-    let gameOver = false;
-    let gameOverTime = 0;
-    let statusBanner = 'Ready to throw';
-    let waitingSettle = false;
-    let settleTimer = 0;
-    let closedSession = false;
+        // Sunlit Nordic summer sky lighting
+        const hemiLight = new THREE.HemisphereLight(0xdff2ff, 0x4c7c38, 0.95);
+        scene.add(hemiLight);
 
-    const pins = [];
-    const pinGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.25, 16);
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0xd9b382, roughness: 0.7 });
+        const sunLight = new THREE.DirectionalLight(0xfff4d6, 2.0);
+        sunLight.position.set(6, 11, 5);
+        sunLight.castShadow = true;
+        sunLight.shadow.mapSize.set(2048, 2048);
+        sunLight.shadow.camera.near = 1;
+        sunLight.shadow.camera.far = 30;
+        const d = 8;
+        sunLight.shadow.camera.left = -d;
+        sunLight.shadow.camera.right = d;
+        sunLight.shadow.camera.top = d;
+        sunLight.shadow.camera.bottom = -d;
+        sunLight.shadow.bias = -0.0006;
+        scene.add(sunLight);
 
-    function makePinTexture(num) {
-      const c = document.createElement('canvas');
-      c.width = 128; c.height = 128;
-      const ctx = c.getContext('2d');
-      ctx.fillStyle = '#d9b382';
-      ctx.fillRect(0, 0, 128, 128);
-      ctx.fillStyle = '#24180f';
-      ctx.font = 'bold 58px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(String(num), 64, 68);
-      return new THREE.CanvasTexture(c);
-    }
-
-    function spawnPin(num, x, z) {
-      const capMat = new THREE.MeshStandardMaterial({ map: makePinTexture(num), roughness: 0.6 });
-      const mesh = new THREE.Mesh(pinGeo, [woodMat, capMat, capMat]);
-      const body = new CANNON.Body({ mass: 0.75, shape: new CANNON.Cylinder(0.055, 0.055, 0.25, 12) });
-      body.position.set(x, 0.125, z);
-      body.linearDamping = 0.25;
-      body.angularDamping = 0.35;
-      world.addBody(body);
-      scene.add(mesh);
-      return { num, mesh, body, active: true };
-    }
-
-    function rackPins() {
-      pins.forEach(p => { scene.remove(p.mesh); world.removeBody(p.body); });
-      pins.length = 0;
-      for (const [num, x, z] of RACK_FORMATION) {
-        pins.push(spawnPin(num, x, z - 1.5));
-      }
-    }
-
-    // Throwing baton (Mölkky)
-    const batonMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.055, 0.055, 0.42, 18),
-      new THREE.MeshStandardMaterial({ color: 0xc48b4e, roughness: 0.55 })
-    );
-    batonMesh.rotation.x = Math.PI / 2;
-    scene.add(batonMesh);
-
-    const batonBody = new CANNON.Body({ mass: 1.1, shape: new CANNON.Cylinder(0.055, 0.055, 0.42, 12) });
-    batonBody.linearDamping = 0.15;
-    batonBody.angularDamping = 0.2;
-    world.addBody(batonBody);
-
-    function resetBaton() {
-      batonBody.velocity.set(0, 0, 0);
-      batonBody.angularVelocity.set(0, 0, 0);
-      batonBody.quaternion.setFromEuler(Math.PI / 2, 0, 0);
-      batonBody.position.set(0, 1.15, 2.5);
-    }
-
-    function updateBoard() {
-      boardCtx.fillStyle = '#2d2015';
-      boardCtx.fillRect(0, 0, 1024, 512);
-      boardCtx.strokeStyle = '#d4a359';
-      boardCtx.lineWidth = 10;
-      boardCtx.strokeRect(14, 14, 996, 484);
-
-      boardCtx.fillStyle = '#f6e7cb';
-      boardCtx.font = 'bold 54px system-ui, sans-serif';
-      boardCtx.fillText(`MÖLKKY   ${score} / ${TARGET_SCORE}`, 52, 95);
-
-      boardCtx.font = '36px system-ui, sans-serif';
-      boardCtx.fillStyle = '#e2c590';
-      const ruleLabel = threeMissRule ? `ON (${misses}/3)` : `OFF (${misses} misses)`;
-      boardCtx.fillText(`3-Miss Rule: ${ruleLabel}`, 52, 165);
-
-      boardCtx.fillStyle = gameOver ? '#ff9b71' : '#a7e8a1';
-      boardCtx.font = 'bold 42px system-ui, sans-serif';
-      boardCtx.fillText(statusBanner, 52, 265);
-
-      if (gameOver) {
-        boardCtx.fillStyle = '#ffe082';
-        boardCtx.font = 'bold 34px system-ui, sans-serif';
-        boardCtx.fillText('Press Trigger / Grip / A / X to Play Again', 52, 365);
-      }
-      boardTex.needsUpdate = true;
-    }
-
-    function syncHUD() {
-      document.getElementById('statsText').textContent =
-        `Score: ${score} / ${TARGET_SCORE} · Misses: ${misses} · 3-Miss Rule: ${threeMissRule ? 'ON' : 'OFF'}`;
-      document.getElementById('toggleRuleBtn').textContent = `3-Miss Rule: ${threeMissRule ? 'ON' : 'OFF'}`;
-      const ctx = vrRuleBtn.userData.ctx;
-      ctx.fillStyle = threeMissRule ? '#b45309' : '#475569';
-      ctx.fillRect(0, 0, 512, 140);
-      ctx.fillStyle = '#fff';
-      ctx.font = 'bold 46px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(threeMissRule ? '3-MISS: ON' : '3-MISS: OFF', 256, 70);
-      vrRuleBtn.material.map.needsUpdate = true;
-      updateBoard();
-    }
-
-    function triggerGameOver(title, message, banner) {
-      gameOver = true;
-      gameOverTime = performance.now();
-      statusBanner = banner;
-      syncHUD();
-      if (!renderer.xr.isPresenting) {
-        document.getElementById('overlayTitle').textContent = title;
-        document.getElementById('overlayMessage').textContent = message;
-        document.getElementById('overlay').classList.add('show');
-      }
-    }
-
-    function restartGame() {
-      score = 0;
-      misses = 0;
-      gameOver = false;
-      waitingSettle = false;
-      statusBanner = 'New game — throw!';
-      document.getElementById('overlay').classList.remove('show');
-      rackPins();
-      resetBaton();
-      syncHUD();
-    }
-
-    function evaluateThrow() {
-      const up = new THREE.Vector3(0, 1, 0);
-      const fallen = [];
-      for (const p of pins) {
-        if (!p.active) continue;
-        const q = new THREE.Quaternion(p.body.quaternion.x, p.body.quaternion.y, p.body.quaternion.z, p.body.quaternion.w);
-        const pinUp = up.clone().applyQuaternion(q);
-        if (pinUp.y < 0.65) fallen.push(p);
-      }
-
-      if (fallen.length === 0) {
-        misses += 1;
-        statusBanner = `Miss #${misses}`;
-        if (threeMissRule && misses >= 3) {
-          triggerGameOver('Game Over', 'Three consecutive misses.', 'GAME OVER — 3 MISSES');
-          return;
+        // Procedural Grass Texture
+        function createGrassTexture() {
+            const c = document.createElement('canvas');
+            c.width = 512; c.height = 512;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#538d39';
+            ctx.fillRect(0, 0, 512, 512);
+            for (let i = 0; i < 6000; i++) {
+                const x = Math.random() * 512;
+                const y = Math.random() * 512;
+                const shade = Math.floor(Math.random() * 40) - 18;
+                ctx.fillStyle = `rgb(${83 + shade}, ${141 + shade}, ${57 + Math.floor(shade * 0.5)})`;
+                ctx.fillRect(x, y, 2 + Math.random() * 3, 4 + Math.random() * 6);
+            }
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(14, 14);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            return tex;
         }
-      } else {
-        misses = 0;
-        const pts = fallen.length === 1 ? fallen[0].num : fallen.length;
-        score += pts;
-        if (score === TARGET_SCORE) {
-          triggerGameOver('You Win!', 'Exact 50 points!', '50! YOU WIN!');
-          return;
+
+        // Ground meadow
+        const groundGeo = new THREE.PlaneGeometry(80, 80);
+        const groundMat = new THREE.MeshStandardMaterial({
+            map: createGrassTexture(),
+            roughness: 0.92,
+            metalness: 0.0
+        });
+        const ground = new THREE.Mesh(groundGeo, groundMat);
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        // Lane mowed strip for crisp depth cues
+        const laneMat = new THREE.MeshStandardMaterial({ color: 0x62a043, roughness: 0.95 });
+        const laneStrip = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 10), laneMat);
+        laneStrip.rotation.x = -Math.PI / 2;
+        laneStrip.position.set(0, 0.002, -3.5);
+        laneStrip.receiveShadow = true;
+        scene.add(laneStrip);
+
+        // Wood material helper
+        function createWoodTexture(base = '#dfb47c', grain = '#c18e52') {
+            const c = document.createElement('canvas');
+            c.width = 256; c.height = 256;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = base;
+            ctx.fillRect(0, 0, 256, 256);
+            ctx.strokeStyle = grain;
+            ctx.globalAlpha = 0.25;
+            for (let i = 0; i < 40; i++) {
+                ctx.lineWidth = 1 + Math.random() * 3;
+                const y = Math.random() * 256;
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.bezierCurveTo(85, y + (Math.random() - 0.5) * 14, 170, y + (Math.random() - 0.5) * 14, 256, y);
+                ctx.stroke();
+            }
+            const tex = new THREE.CanvasTexture(c);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            return tex;
         }
-        if (score > TARGET_SCORE) {
-          score = 25;
-          statusBanner = `Over 50! Reset to 25 (+${pts} rolled)`;
-        } else {
-          statusBanner = `+${pts} pts (${fallen.length} pin${fallen.length > 1 ? 's' : ''})`;
+        const logTex = createWoodTexture('#8a5e34', '#5c3b1e');
+        const logMat = new THREE.MeshStandardMaterial({ map: logTex, roughness: 0.85 });
+
+        // Throwing line (mölkkaari)
+        const lineMat = new THREE.MeshStandardMaterial({ color: 0xe6c28b, roughness: 0.75 });
+        const throwLine = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 1.35, 14), lineMat);
+        throwLine.rotation.z = Math.PI / 2;
+        throwLine.position.set(0, 0.032, 0);
+        throwLine.castShadow = true;
+        throwLine.receiveShadow = true;
+        scene.add(throwLine);
+
+        // Side wooden border logs
+        [-1.35, 1.35].forEach(x => {
+            const log = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 9.0, 10), logMat);
+            log.rotation.x = Math.PI / 2;
+            log.position.set(x, 0.05, -4.0);
+            log.castShadow = true;
+            log.receiveShadow = true;
+            scene.add(log);
+        });
+
+        // Nordic Birch & Pine Trees around the meadow
+        function addBirchTree(x, z, scale = 1) {
+            const g = new THREE.Group();
+            const trunk = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.09, 0.14, 2.8, 8),
+                new THREE.MeshStandardMaterial({ color: 0xece9e2, roughness: 0.85 })
+            );
+            trunk.position.y = 1.4;
+            trunk.castShadow = true;
+            g.add(trunk);
+
+            const foliageMat = new THREE.MeshStandardMaterial({ color: 0x5ca13c, roughness: 0.8 });
+            const c1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95, 1), foliageMat);
+            c1.position.set(0, 3.0, 0);
+            c1.scale.set(1, 1.15, 1);
+            c1.castShadow = true;
+            g.add(c1);
+
+            const c2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.65, 1), foliageMat);
+            c2.position.set(0.5, 2.6, 0.25);
+            c2.castShadow = true;
+            g.add(c2);
+
+            g.position.set(x, 0, z);
+            g.scale.setScalar(scale);
+            scene.add(g);
         }
-        for (const p of fallen) {
-          const x = p.body.position.x;
-          const z = p.body.position.z;
-          p.body.velocity.set(0, 0, 0);
-          p.body.angularVelocity.set(0, 0, 0);
-          p.body.quaternion.set(0, 0, 0, 1);
-          p.body.position.set(x, 0.125, z);
+
+        function addPineTree(x, z, scale = 1) {
+            const g = new THREE.Group();
+            const trunk = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.11, 0.16, 1.4, 7),
+                new THREE.MeshStandardMaterial({ color: 0x5f3d23, roughness: 0.9 })
+            );
+            trunk.position.y = 0.7;
+            trunk.castShadow = true;
+            g.add(trunk);
+
+            const mat = new THREE.MeshStandardMaterial({ color: 0x2d6430, roughness: 0.85 });
+            for (let i = 0; i < 3; i++) {
+                const cone = new THREE.Mesh(new THREE.ConeGeometry(1.15 - i * 0.26, 1.9, 8), mat);
+                cone.position.y = 1.8 + i * 1.15;
+                cone.castShadow = true;
+                g.add(cone);
+            }
+            g.position.set(x, 0, z);
+            g.scale.setScalar(scale);
+            scene.add(g);
         }
-      }
 
-      resetBaton();
-      syncHUD();
-    }
+        // Populate background meadow ring
+        const treeCoords = [
+            [-5.5, -6, 'birch', 1.1], [5.8, -6.5, 'pine', 1.0], [-7.5, -10, 'pine', 1.3],
+            [7.5, -11, 'birch', 1.2], [-3.8, -12.5, 'pine', 1.15], [3.6, -13, 'birch', 1.05],
+            [0, -14.5, 'pine', 1.4], [-9, -3.5, 'birch', 0.95], [9.2, -3.0, 'pine', 1.1],
+            [-6.5, 2.5, 'pine', 0.9], [6.5, 2.0, 'birch', 0.95]
+        ];
+        treeCoords.forEach(([x, z, type, s]) => {
+            if (type === 'birch') addBirchTree(x, z, s);
+            else addPineTree(x, z, s);
+        });
 
-    // Desktop aiming & throwing
-    let charging = false, chargeStart = 0, yaw = 0, pitch = 0, rightDrag = false, lastX = 0, lastY = 0;
-    const raycaster = new THREE.Raycaster();
-    const pointer = new THREE.Vector2();
+        // Subtle bushes
+        const bushMat = new THREE.MeshStandardMaterial({ color: 0x458030, roughness: 0.9 });
+        [[-2.8, -7.8], [2.9, -7.4], [-2.5, -1.8], [2.6, -2.0]].forEach(([x, z]) => {
+            const b = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45, 1), bushMat);
+            b.position.set(x, 0.25, z);
+            b.scale.set(1.3, 0.7, 1.1);
+            b.castShadow = true;
+            scene.add(b);
+        });
 
-    window.addEventListener('pointerdown', (e) => {
-      if (renderer.xr.isPresenting) return;
-      if (e.button === 2) { rightDrag = true; lastX = e.clientX; lastY = e.clientY; return; }
-      if (e.button === 0 && !gameOver && !waitingSettle && e.target === renderer.domElement) {
-        charging = true; chargeStart = performance.now();
-      }
-    });
+        // ============================================================
+        // 4. FLOATING 3D WOODEN SCOREBOARD STAND
+        // ============================================================
+        const boardCanvas = document.createElement('canvas');
+        boardCanvas.width = 512;
+        boardCanvas.height = 320;
+        const boardCtx = boardCanvas.getContext('2d');
+        const boardTexture = new THREE.CanvasTexture(boardCanvas);
+        boardTexture.colorSpace = THREE.SRGBColorSpace;
 
-    window.addEventListener('pointermove', (e) => {
-      pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
-      pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
-      if (rightDrag) {
-        yaw -= (e.clientX - lastX) * 0.004;
-        pitch = Math.max(-0.5, Math.min(0.5, pitch - (e.clientY - lastY) * 0.004));
-        lastX = e.clientX; lastY = e.clientY;
-        camera.rotation.order = 'YXZ';
-        camera.rotation.y = yaw;
-        camera.rotation.x = pitch;
-      }
-    });
+        const boardGroup = new THREE.Group();
+        const postMat = new THREE.MeshStandardMaterial({ color: 0x6b4728, roughness: 0.85 });
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 1.45, 10), postMat);
+        post.position.y = 0.725;
+        post.castShadow = true;
+        boardGroup.add(post);
 
-    window.addEventListener('pointerup', (e) => {
-      if (e.button === 2) { rightDrag = false; return; }
-      if (!charging || renderer.xr.isPresenting) return;
-      charging = false;
-      const power = Math.min(1, (performance.now() - chargeStart) / 900);
-      raycaster.setFromCamera(pointer, camera);
-      const dir = raycaster.ray.direction.clone().normalize();
-      batonBody.position.copy(camera.position).add(dir.clone().multiplyScalar(0.5));
-      batonBody.velocity.set(dir.x * (7 + power * 8), Math.max(2.2, dir.y * 7 + 2.5), dir.z * (7 + power * 8));
-      batonBody.angularVelocity.set(0, 0, 12);
-      waitingSettle = true; settleTimer = 3.2;
-    });
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.94, 0.06), postMat);
+        frame.position.y = 1.45;
+        frame.castShadow = true;
+        boardGroup.add(frame);
 
-    window.addEventListener('contextmenu', (e) => e.preventDefault());
+        const faceMesh = new THREE.Mesh(
+            new THREE.PlaneGeometry(1.36, 0.84),
+            new THREE.MeshBasicMaterial({ map: boardTexture })
+        );
+        faceMesh.position.set(0, 1.45, 0.032);
+        boardGroup.add(faceMesh);
 
-    // VR controllers
-    const controllers = [0, 1].map((i) => {
-      const ctrl = renderer.xr.getController(i);
-      ctrl.userData = { grabbing: false, prevPos: new THREE.Vector3(), vel: new THREE.Vector3() };
-      ctrl.addEventListener('selectstart', () => {
-        if (gameOver && performance.now() - gameOverTime > 1000) { restartGame(); return; }
-        const origin = new THREE.Vector3();
-        const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(ctrl.quaternion);
-        ctrl.getWorldPosition(origin);
-        raycaster.set(origin, dir);
-        const hits = raycaster.intersectObjects([vrRuleBtn, vrExitBtn]);
-        if (hits.length > 0) {
-          if (hits[0].object === vrRuleBtn) { threeMissRule = !threeMissRule; syncHUD(); return; }
-          if (hits[0].object === vrExitBtn) { renderer.xr.getSession()?.end(); return; }
+        boardGroup.position.set(2.05, 0, -2.8);
+        boardGroup.rotation.y = -0.52;
+        scene.add(boardGroup);
+
+        function update3DScoreboard() {
+            const ctx = boardCtx;
+            ctx.fillStyle = '#203021';
+            ctx.fillRect(0, 0, 512, 320);
+
+            // Inner border
+            ctx.strokeStyle = '#d4a359';
+            ctx.lineWidth = 6;
+            ctx.strokeRect(10, 10, 492, 300);
+
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#f6cf7f';
+            ctx.font = 'bold 34px Inter, sans-serif';
+            ctx.fillText('MÖLKKY', 256, 56);
+
+            if (gameState.mode === 'solo') {
+                const p = gameState.players[0];
+                ctx.fillStyle = '#ffffff';
+                ctx.font = 'bold 84px Inter, sans-serif';
+                ctx.fillText(`${p.score} / 50`, 256, 152);
+
+                ctx.font = 'bold 26px Inter, sans-serif';
+                ctx.fillStyle = '#a7f3d0';
+                ctx.fillText(`Throws: ${p.throws}`, 156, 210);
+                ctx.fillStyle = p.misses > 0 ? '#fda4af' : '#cbd5e1';
+                ctx.fillText(`Misses: ${'X '.repeat(p.misses) + '- '.repeat(3 - p.misses)}`, 356, 210);
+            } else {
+                const p1 = gameState.players[0];
+                const p2 = gameState.players[1];
+                // P1 box
+                ctx.fillStyle = gameState.currentPlayer === 0 ? 'rgba(246, 207, 127, 0.22)' : 'rgba(255,255,255,0.05)';
+                ctx.fillRect(28, 76, 216, 145);
+                ctx.fillStyle = gameState.currentPlayer === 0 ? '#fde047' : '#e2e8f0';
+                ctx.font = 'bold 26px Inter, sans-serif';
+                ctx.fillText(p1.eliminated ? 'P1 (OUT)' : 'PLAYER 1', 136, 110);
+                ctx.fillStyle = '#ffffff';
+                ctx.font = 'bold 58px Inter, sans-serif';
+                ctx.fillText(`${p1.score}`, 136, 174);
+                ctx.font = 'bold 22px Inter, sans-serif';
+                ctx.fillStyle = '#fda4af';
+            // Last throw reason / Game Over VR prompt
+            if (gameState.phase === 'gameover') {
+                ctx.fillStyle = 'rgba(185, 28, 28, 0.90)';
+                ctx.fillRect(24, 224, 464, 78);
+                ctx.strokeStyle = '#fde047';
+                ctx.lineWidth = 3;
+                ctx.strokeRect(24, 224, 464, 78);
+
+                ctx.fillStyle = '#fef08a';
+                ctx.font = 'bold 26px Inter, sans-serif';
+                ctx.fillText(gameState.gameOverTitle || 'GAME OVER', 256, 256);
+
+                ctx.fillStyle = '#ffffff';
+                ctx.font = 'bold 20px Inter, sans-serif';
+                ctx.fillText(gameState.gameOverHint || 'SQUEEZE TRIGGER TO RESTART', 256, 288);
+            } else {
+                ctx.fillStyle = '#fef3c7';
+                ctx.font = 'bold 24px Inter, sans-serif';
+                const msg = gameState.lastResultText.slice(0, 34);
+                ctx.fillText(msg, 256, 276);
+            }
+
+            boardTexture.needsUpdate = true;
         }
-        if (!waitingSettle) {
-          ctrl.userData.grabbing = true;
-          ctrl.userData.prevPos.copy(origin);
+
+        // ============================================================
+        // 5. CANNON-ES PHYSICS WORLD
+        // ============================================================
+        const world = new CANNON.World({
+            gravity: new CANNON.Vec3(0, -9.82, 0)
+        });
+        world.broadphase = new CANNON.SAPBroadphase(world);
+        world.allowSleep = true;
+        world.solver.iterations = 10;
+
+        const matGround = new CANNON.Material('ground');
+        const matWood = new CANNON.Material('wood');
+
+        world.addContactMaterial(new CANNON.ContactMaterial(matGround, matWood, {
+            friction: 0.58,
+            restitution: 0.22
+        }));
+        world.addContactMaterial(new CANNON.ContactMaterial(matWood, matWood, {
+            friction: 0.42,
+            restitution: 0.30
+        }));
+
+        const groundBody = new CANNON.Body({
+            type: CANNON.Body.STATIC,
+            shape: new CANNON.Plane(),
+            material: matGround
+        });
+        groundBody.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
+        world.addBody(groundBody);
+
+        // ============================================================
+        // 6. PIN & BATON CREATION (Canvas Textures for Crisp Numbers)
+        // ============================================================
+        function createPinNumberTexture(num, isTop = false) {
+            const c = document.createElement('canvas');
+            c.width = 256;
+            c.height = 256;
+            const ctx = c.getContext('2d');
+
+            // Light birch wood background
+            ctx.fillStyle = isTop ? '#f2d3a0' : '#e5bd82';
+            ctx.fillRect(0, 0, 256, 256);
+
+            // Subtle wood rings/grain
+            ctx.strokeStyle = 'rgba(155, 105, 50, 0.16)';
+            ctx.lineWidth = 3;
+            for (let i = 1; i < 8; i++) {
+                ctx.beginPath();
+                if (isTop) ctx.arc(128, 128, i * 18, 0, Math.PI * 2);
+                else { ctx.moveTo(0, i * 32); ctx.lineTo(256, i * 32); }
+                ctx.stroke();
+            }
+
+            // Crisp dark number
+            ctx.fillStyle = '#1b1610';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.font = isTop ? '800 132px Inter, sans-serif' : '800 112px Inter, sans-serif';
+            ctx.fillText(String(num), 128, 134);
+
+            const tex = new THREE.CanvasTexture(c);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            return tex;
         }
-      });
-      ctrl.addEventListener('selectend', () => {
-        if (!ctrl.userData.grabbing) return;
-        ctrl.userData.grabbing = false;
-        const v = ctrl.userData.vel;
-        batonBody.velocity.set(v.x * 1.4, v.y * 1.4, v.z * 1.4);
-        batonBody.angularVelocity.set(0, 0, 10);
-        waitingSettle = true; settleTimer = 3.2;
-      });
-      scene.add(ctrl);
-      return ctrl;
-    });
 
-    // UI buttons & keyboard shortcuts
-    document.getElementById('toggleRuleBtn').addEventListener('click', () => { threeMissRule = !threeMissRule; syncHUD(); });
-    document.getElementById('resetBtn').addEventListener('click', restartGame);
-    document.getElementById('playAgainBtn').addEventListener('click', restartGame);
-    document.getElementById('endBtn').addEventListener('click', () => {
-      closedSession = true;
-      renderer.xr.getSession()?.end();
-      document.body.innerHTML = '<div style="display:flex;height:100%;align-items:center;justify-content:center;font-family:system-ui;background:#18232b;color:#f6f2e9;">Game closed. Refresh to play again.</div>';
-    });
+        const pins = [];
+        const pinWoodMat = new THREE.MeshStandardMaterial({ map: createWoodTexture('#e6be83', '#b9884a'), roughness: 0.68 });
 
-    window.addEventListener('keydown', (e) => {
-      if (e.key === 'r' || e.key === 'R') restartGame();
-      if (e.key === 'Escape' && renderer.xr.isPresenting) renderer.xr.getSession()?.end();
-    });
+        function createPin(num, x, z) {
+            const group = new THREE.Group();
 
-    renderer.xr.addEventListener('sessionend', () => {
-      if (!closedSession) syncHUD();
-    });
+            // Main cylinder body
+            const bodyMesh = new THREE.Mesh(
+                new THREE.CylinderGeometry(PIN_RADIUS, PIN_RADIUS, PIN_HEIGHT, 18),
+                pinWoodMat
+            );
+            bodyMesh.castShadow = true;
+            bodyMesh.receiveShadow = true;
+            group.add(bodyMesh);
 
-    rackPins();
-    resetBaton();
-    syncHUD();
+            // Front readable number badge
+            const sideBadge = new THREE.Mesh(
+                new THREE.PlaneGeometry(PIN_RADIUS * 1.45, PIN_RADIUS * 1.45),
+                new THREE.MeshBasicMaterial({ map: createPinNumberTexture(num, false) })
+            );
+            sideBadge.position.set(0, 0.015, PIN_RADIUS + 0.0015);
+            group.add(sideBadge);
 
-    let lastTime = performance.now();
-    renderer.setAnimationLoop((now) => {
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
-      lastTime = now;
+            // Angled/beveled top face (authentic Mölkky look, readable from throwing line)
+            const topCap = new THREE.Mesh(
+                new THREE.CircleGeometry(PIN_RADIUS * 0.96, 18),
+                new THREE.MeshBasicMaterial({ map: createPinNumberTexture(num, true) })
+            );
+            topCap.position.set(0, PIN_HEIGHT / 2 + 0.004, 0.002);
+            topCap.rotation.x = -Math.PI / 2 + 0.42; // angled toward player
+            group.add(topCap);
 
-      // Poll Quest face buttons (A/B/X/Y) for restart & rule toggle
-      const session = renderer.xr.getSession();
-      if (session) {
-        for (const src of session.inputSources) {
-          const gp = src.gamepad;
-          if (!gp) continue;
-          if ((gp.buttons[4]?.pressed || gp.buttons[5]?.pressed) && gameOver && now - gameOverTime > 1000) {
-            restartGame();
-          }
+            scene.add(group);
+
+            // Physics body
+            const body = new CANNON.Body({
+                mass: 0.42,
+                material: matWood,
+                linearDamping: 0.14,
+                angularDamping: 0.22,
+                sleepSpeedLimit: 0.12,
+                sleepTimeLimit: 0.45
+            });
+            body.addShape(new CANNON.Cylinder(PIN_RADIUS, PIN_RADIUS, PIN_HEIGHT, 12));
+            body.position.set(x, PIN_HEIGHT / 2 + 0.002, z);
+            body.addEventListener('collide', (e) => {
+                const now = performance.now();
+                if (now - gameState.lastSoundTime < 45) return;
+                const speed = Math.abs(e.contact.getImpactVelocityAlongNormal());
+                if (speed > 0.6) {
+                    gameState.lastSoundTime = now;
+                    if (e.body === groundBody) AudioFX.playThud(speed * 0.25);
+                    else AudioFX.playClack(speed * 0.22);
+                }
+            });
+            world.addBody(body);
+
+            return { num, mesh: group, body, homeX: x, homeZ: z };
         }
-      }
 
-      for (const ctrl of controllers) {
-        if (ctrl.userData.grabbing) {
-          const pos = new THREE.Vector3();
-          ctrl.getWorldPosition(pos);
-          ctrl.userData.vel.subVectors(pos, ctrl.userData.prevPos).divideScalar(Math.max(dt, 0.008));
-          ctrl.userData.prevPos.copy(pos);
-          batonBody.position.set(pos.x, pos.y, pos.z);
-          batonBody.velocity.set(0, 0, 0);
+        function rackPins() {
+            // Remove existing pins if any
+            pins.forEach(p => {
+                scene.remove(p.mesh);
+                world.removeBody(p.body);
+            });
+            pins.length = 0;
+
+            const spacingX = PIN_RADIUS * 2.15;
+            const spacingZ = PIN_RADIUS * 2.02;
+
+            PIN_FORMATION.forEach(item => {
+                const x = item.col * spacingX;
+                const z = RACK_Z - item.row * spacingZ;
+                pins.push(createPin(item.num, x, z));
+            });
         }
-      }
 
-      world.step(1 / 60, dt, 3);
-      batonMesh.position.copy(batonBody.position);
-      batonMesh.quaternion.copy(batonBody.quaternion);
+        // Throwing Baton (Mölkky)
+        const batonGeo = new THREE.CylinderGeometry(BATON_RADIUS, BATON_RADIUS, BATON_LENGTH, 18);
+        const batonMat = new THREE.MeshStandardMaterial({ map: createWoodTexture('#d29a58', '#9c6830'), roughness: 0.62 });
+        const batonMesh = new THREE.Mesh(batonGeo, batonMat);
+        batonMesh.castShadow = true;
+        batonMesh.receiveShadow = true;
+        scene.add(batonMesh);
 
-      for (const p of pins) {
-        p.mesh.position.copy(p.body.position);
-        p.mesh.quaternion.copy(p.body.quaternion);
-      }
+        const batonBody = new CANNON.Body({
+            mass: 0.56,
+            material: matWood,
+            linearDamping: 0.08,
+            angularDamping: 0.14
+        });
+        batonBody.addShape(new CANNON.Cylinder(BATON_RADIUS, BATON_RADIUS, BATON_LENGTH, 12));
+        batonBody.addEventListener('collide', (e) => {
+            const now = performance.now();
+            if (now - gameState.lastSoundTime < 40) return;
+            const speed = Math.abs(e.contact.getImpactVelocityAlongNormal());
+            if (speed > 0.7) {
+                gameState.lastSoundTime = now;
+                if (e.body === groundBody) AudioFX.playThud(speed * 0.22);
+                else AudioFX.playClack(speed * 0.28);
+            }
+        });
+        world.addBody(batonBody);
 
-      if (waitingSettle) {
-        settleTimer -= dt;
-        if (settleTimer <= 0) {
-          waitingSettle = false;
-          evaluateThrow();
+        // Aim Trajectory Arc Preview (desktop)
+        const aimPoints = [];
+        for (let i = 0; i < 18; i++) aimPoints.push(new THREE.Vector3());
+        const aimLineGeo = new THREE.BufferGeometry().setFromPoints(aimPoints);
+        const aimLineMat = new THREE.LineBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.75 });
+        const aimLine = new THREE.Line(aimLineGeo, aimLineMat);
+        scene.add(aimLine);
+
+        function resetBatonToHand() {
+            batonBody.type = CANNON.Body.KINEMATIC;
+            batonBody.velocity.set(0, 0, 0);
+            batonBody.angularVelocity.set(0, 0, 0);
+            batonBody.position.set(0, 1.05, 0.28);
+            batonBody.quaternion.setFromEuler(0, 0, Math.PI / 2);
+            batonBody.wakeUp();
         }
-      }
 
-      renderer.render(scene, camera);
-    });
+        // ============================================================
+        // 7. VR (WEBXR) CONTROLLERS: GRAB-THROW + TRIGGER FALLBACK
+        // ============================================================
+        const vrButton = document.getElementById('vr-button');
+        let activeVRController = null;
+        let isVRGrabbing = false;
+        const vrHistory = []; // track last few frames of controller position for velocity throw
 
-    window.addEventListener('resize', () => {
-      camera.aspect = window.innerWidth / window.innerHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
-    });
-  </script>
+        if ('xr' in navigator) {
+            navigator.xr.isSessionSupported('immersive-vr').then((supported) => {
+                if (supported) {
+                    vrButton.classList.remove('hidden');
+                    vrButton.addEventListener('click', async () => {
+                        AudioFX.init();
+                        try {
+                            const session = await navigator.xr.requestSession('immersive-vr', {
+                                optionalFeatures: ['local-floor', 'bounded-floor']
+                            });
+                            renderer.xr.setSession(session);
+                            vrButton.textContent = 'VR Active';
+                            session.addEventListener('end', () => {
+                                vrButton.textContent = 'ENTER VR';
+                                isVRGrabbing = false;
+                                activeVRController = null;
+                            });
+                        } catch (err) {
+                            showToast('Could not start VR session');
+                        }
+                    });
+                }
+            }).catch(() => {});
+        }
+
+        function triggerGameOver(emoji, title, subtitle, boardTitle, boardHint) {
+            gameState.phase = 'gameover';
+            gameState.gameOverTitle = boardTitle;
+            gameState.gameOverHint = boardHint;
+            gameState.gameOverTime = performance.now();
+            updateUI();
+            update3DScoreboard();
+            showEndModal(emoji, title, subtitle);
+        }
+
+        function canRestartFromGameOver() {
+            return gameState.phase === 'gameover' && (performance.now() - gameState.gameOverTime > 1000);
+        }
+
+        function createVRController(index) {
+            const controller = renderer.xr.getController(index);
+            // Simple visible controller ray pointer
+            const rayGeo = new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(0, 0, 0),
+                new THREE.Vector3(0, 0, -1.5)
+            ]);
+            const rayLine = new THREE.Line(rayGeo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45 }));
+            controller.add(rayLine);
+
+            // Hand grip sphere marker
+            const marker = new THREE.Mesh(
+                new THREE.SphereGeometry(0.035, 12, 12),
+                new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 })
+            );
+            controller.add(marker);
+
+            const onGrabStart = () => {
+                AudioFX.init();
+                if (!renderer.xr.isPresenting) return;
+                if (gameState.phase === 'gameover') {
+                    if (canRestartFromGameOver()) {
+                        resetGame();
+                    }
+                    return;
+                }
+                if (gameState.phase !== 'ready') return;
+                activeVRController = controller;
+                isVRGrabbing = true;
+                vrHistory.length = 0;
+                batonBody.type = CANNON.Body.KINEMATIC;
+            };
+
+            const onGrabEnd = () => {
+                if (!isVRGrabbing || activeVRController !== controller) return;
+                isVRGrabbing = false;
+                activeVRController = null;
+
+                // Calculate average velocity from last frames
+                let vx = 0, vy = 0, vz = 0;
+                if (vrHistory.length >= 2) {
+                    const oldest = vrHistory[0];
+                    const newest = vrHistory[vrHistory.length - 1];
+                    const dt = (newest.t - oldest.t) / 1000;
+                    if (dt > 0.01) {
+                        vx = (newest.pos.x - oldest.pos.x) / dt;
+                        vy = (newest.pos.y - oldest.pos.y) / dt;
+                        vz = (newest.pos.z - oldest.pos.z) / dt;
+                    }
+                }
+                const speed = Math.hypot(vx, vy, vz);
+                if (speed > 1.2) {
+                    // Physical swing throw! Boost slightly for satisfying Quest feel
+                    launchBaton(vx * 1.15, vy * 1.05 + 0.8, vz * 1.18);
+                } else {
+                    // Gentle point-and-release fallback
+                    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(controller.quaternion).normalize();
+                    launchBaton(dir.x * 5.2, Math.max(2.1, dir.y * 4.5 + 2.4), dir.z * 5.8);
+                }
+            };
+
+            controller.addEventListener('selectstart', onGrabStart);
+            controller.addEventListener('selectend', onGrabEnd);
+            controller.addEventListener('squeezestart', onGrabStart);
+            controller.addEventListener('squeezeend', onGrabEnd);
+
+            cameraRig.add(controller);
+            return controller;
+        }
+        createVRController(0);
+        createVRController(1);
+
+        // ============================================================
+        // 8. DESKTOP MOUSE AIMING, CHARGING & CAMERA LOOK
+        // ============================================================
+        let aimYaw = 0;
+        let chargePower = 0;
+        let isCharging = false;
+        let isRightDragging = false;
+        let lastMouseX = 0;
+
+        window.addEventListener('pointermove', (e) => {
+            if (renderer.xr.isPresenting) return;
+            if (isRightDragging) {
+                const dx = e.clientX - lastMouseX;
+                lastMouseX = e.clientX;
+                aimYaw = THREE.MathUtils.clamp(aimYaw - dx * 0.004, -0.45, 0.45);
+            } else {
+                const nx = (e.clientX / window.innerWidth) * 2 - 1;
+                aimYaw = THREE.MathUtils.clamp(-nx * 0.32, -0.42, 0.42);
+            }
+        });
+
+        window.addEventListener('contextmenu', (e) => e.preventDefault());
+
+        renderer.domElement.addEventListener('pointerdown', (e) => {
+            AudioFX.init();
+            if (renderer.xr.isPresenting) return;
+            if (e.button === 2) {
+                isRightDragging = true;
+                lastMouseX = e.clientX;
+                return;
+            }
+            if (gameState.phase === 'ready' && e.button === 0) {
+                isCharging = true;
+                chargePower = 0.25;
+                document.getElementById('power-container').style.opacity = '1';
+            }
+        });
+
+        window.addEventListener('pointerup', (e) => {
+            if (e.button === 2) {
+                isRightDragging = false;
+                return;
+            }
+            if (isCharging && gameState.phase === 'ready') {
+                isCharging = false;
+                document.getElementById('power-container').style.opacity = '0';
+                // Map power (0.2..1.0) to a crisp underhand toss toward the 4m rack
+                const forwardSpeed = 3.8 + chargePower * 3.8;
+                const upSpeed = 2.4 + chargePower * 1.4;
+                const vx = -Math.sin(aimYaw) * forwardSpeed;
+                const vz = -Math.cos(aimYaw) * forwardSpeed;
+                launchBaton(vx, upSpeed, vz);
+            }
+        });
+
+        function launchBaton(vx, vy, vz) {
+            batonBody.type = CANNON.Body.DYNAMIC;
+            batonBody.velocity.set(vx, vy, vz);
+            batonBody.angularVelocity.set(6.5, (Math.random() - 0.5) * 2.5, (Math.random() - 0.5) * 1.5);
+            batonBody.wakeUp();
+            gameState.phase = 'thrown';
+            gameState.throwElapsed = 0;
+            gameState.settleTimer = 0;
+            aimLine.visible = false;
+            AudioFX.playThud(0.35);
+        }
+
+        // ============================================================
+        // 9. OFFICIAL MÖLKKY SCORING & PIN RESTANDING
+        // ============================================================
+        function getFallenPins() {
+            const fallen = [];
+            const up = new CANNON.Vec3(0, 1, 0);
+            const worldUp = new CANNON.Vec3();
+            pins.forEach(p => {
+                p.body.quaternion.vmult(up, worldUp);
+                // If tilted more than ~60 degrees from vertical, it counts as fallen
+                if (worldUp.y < 0.52) {
+                    fallen.push(p);
+                }
+            });
+            return fallen;
+        }
+
+        function scoreThrow() {
+            const fallen = getFallenPins();
+            const player = gameState.players[gameState.currentPlayer];
+            player.throws += 1;
+
+            let points = 0;
+            let reason = '';
+
+            if (fallen.length === 0) {
+                points = 0;
+                player.misses += 1;
+                reason = `Miss! (${player.misses}/3)`;
+                AudioFX.playBuzz();
+            } else {
+                player.misses = 0;
+                if (fallen.length === 1) {
+                    points = fallen[0].num;
+                    reason = `1 pin (#${points}) = +${points}`;
+                } else {
+                    points = fallen.length;
+                    reason = `${fallen.length} pins = +${points}`;
+                }
+                player.score += points;
+
+                if (player.score === 50) {
+                    gameState.lastResultText = `${player.name} wins! Exact 50!`;
+                    AudioFX.playWin();
+                    triggerGameOver(
+                        '🏆',
+                        `${player.name} Wins!`,
+                        `Exact 50 reached in ${player.throws} throws.`,
+                        '50! YOU WIN!',
+                        'TRIGGER TO PLAY AGAIN'
+                    );
+                    return;
+                } else if (player.score > 50) {
+                    player.score = 25;
+                    reason = `Over 50! Reset to 25`;
+                    AudioFX.playBuzz();
+                } else {
+                    AudioFX.playScore(points);
+                }
+            }
+
+            // Stand fallen pins back upright WHERE THEY LANDED (classic Mölkky rule)
+            fallen.forEach(p => {
+                p.body.velocity.set(0, 0, 0);
+                p.body.angularVelocity.set(0, 0, 0);
+                p.body.quaternion.set(0, 0, 0, 1);
+                p.body.position.y = PIN_HEIGHT / 2 + 0.005;
+                // Keep within reasonable playfield bounds
+                p.body.position.x = THREE.MathUtils.clamp(p.body.position.x, -1.25, 1.25);
+                p.body.position.z = THREE.MathUtils.clamp(p.body.position.z, -8.2, -1.2);
+                p.body.sleep();
+            });
+
+            gameState.lastResultText = reason;
+            showToast(reason);
+
+            // Check 3 consecutive misses elimination
+            if (player.misses >= 3) {
+                player.eliminated = true;
+                if (gameState.mode === 'solo') {
+                    triggerGameOver(
+                        '😢',
+                        'Game Over',
+                        '3 consecutive misses eliminated you.',
+                        'GAME OVER - 3 MISSES',
+                        'SQUEEZE TRIGGER TO RESTART'
+                    );
+                    return;
+                } else {
+                    const other = gameState.players[1 - gameState.currentPlayer];
+                    if (other.eliminated) {
+                        triggerGameOver(
+                            '🤝',
+                            'Match Over',
+                            'Both players were eliminated.',
+                            'GAME OVER - 3 MISSES',
+                            'SQUEEZE TRIGGER TO RESTART'
+                        );
+                        return;
+                    }
+                }
+            }
+
+            // Next turn in 2P mode
+            if (gameState.mode === '2p') {
+                const nextIdx = 1 - gameState.currentPlayer;
+                if (!gameState.players[nextIdx].eliminated) {
+                    gameState.currentPlayer = nextIdx;
+                }
+            }
+
+            resetBatonToHand();
+            gameState.phase = 'ready';
+            aimLine.visible = !renderer.xr.isPresenting;
+            updateUI();
+            update3DScoreboard();
+        }
+
+        // ============================================================
+        // 10. UI HELPERS
+        // ============================================================
+        const statusBanner = document.getElementById('status-banner');
+        let toastTimer = null;
+        function showToast(msg) {
+            statusBanner.textContent = msg;
+            statusBanner.style.opacity = '1';
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => { statusBanner.style.opacity = '0'; }, 2600);
+        }
+
+        function updateUI() {
+            const scoresEl = document.getElementById('hud-scores');
+            const badge = document.getElementById('mode-badge');
+            badge.textContent = gameState.mode === 'solo' ? 'Solo' : '2P Hotseat';
+            document.getElementById('mode-toggle').textContent = `Mode: ${gameState.mode === 'solo' ? 'Solo' : '2P'}`;
+
+            if (gameState.mode === 'solo') {
+                const p = gameState.players[0];
+                scoresEl.innerHTML = `
+                    <div class="flex items-center justify-between gap-4">
+                        <span class="text-amber-200">Score</span>
+                        <span class="text-lg font-extrabold">${p.score} / 50</span>
+                    </div>`;
+                document.getElementById('throw-count').textContent = p.throws;
+                document.getElementById('miss-marks').textContent = 'X'.repeat(p.misses) + '-'.repeat(3 - p.misses);
+            } else {
+                scoresEl.innerHTML = gameState.players.map((p, i) => `
+                    <div class="flex items-center justify-between gap-4 ${i === gameState.currentPlayer ? 'text-amber-300' : 'text-white/75'}">
+                        <span>${i === gameState.currentPlayer ? '▸ ' : ''}${p.name}${p.eliminated ? ' (OUT)' : ''}</span>
+                        <span class="font-extrabold">${p.score} / 50</span>
+                    </div>`).join('');
+                const cp = gameState.players[gameState.currentPlayer];
+                document.getElementById('throw-count').textContent = cp.throws;
+                document.getElementById('miss-marks').textContent = 'X'.repeat(cp.misses) + '-'.repeat(3 - cp.misses);
+            }
+        }
+
+        function showEndModal(emoji, title, subtitle) {
+            document.getElementById('end-emoji').textContent = emoji;
+            document.getElementById('end-title').textContent = title;
+            document.getElementById('end-subtitle').textContent = subtitle;
+            const m = document.getElementById('end-modal');
+            m.classList.remove('hidden');
+            m.classList.add('flex');
+        }
+
+        function resetGame() {
+            gameState.players = [
+                { name: 'Player 1', score: 0, misses: 0, throws: 0, eliminated: false },
+                { name: 'Player 2', score: 0, misses: 0, throws: 0, eliminated: false }
+            ];
+            gameState.currentPlayer = 0;
+            gameState.phase = 'ready';
+            gameState.lastResultText = 'New game — aim for 50!';
+            gameState.gameOverTitle = '';
+            gameState.gameOverHint = '';
+            gameState.gameOverTime = 0;
+            document.getElementById('end-modal').classList.add('hidden');
+            document.getElementById('end-modal').classList.remove('flex');
+            rackPins();
+            resetBatonToHand();
+            aimLine.visible = !renderer.xr.isPresenting;
+            updateUI();
+            update3DScoreboard();
+            showToast('New game started!');
+        }
+
+        document.getElementById('reset-btn').addEventListener('click', () => { AudioFX.init(); resetGame(); });
+        document.getElementById('modal-restart').addEventListener('click', () => { AudioFX.init(); resetGame(); });
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'r' || e.key === 'R') {
+                AudioFX.init();
+                resetGame();
+            }
+        });
+        document.getElementById('mode-toggle').addEventListener('click', () => {
+            AudioFX.init();
+            gameState.mode = gameState.mode === 'solo' ? '2p' : 'solo';
+            resetGame();
+        });
+        document.getElementById('sound-toggle').addEventListener('click', (e) => {
+            AudioFX.init();
+            AudioFX.enabled = !AudioFX.enabled;
+            e.target.textContent = `Sound: ${AudioFX.enabled ? 'On' : 'Off'}`;
+        });
+
+        // ============================================================
+        // 11. MAIN ANIMATION LOOP
+        // ============================================================
+        const clock = new THREE.Clock();
+        const tmpVec = new THREE.Vector3();
+        const tmpQuat = new THREE.Quaternion();
+
+        function updateAimLine() {
+            if (gameState.phase !== 'ready' || renderer.xr.isPresenting) {
+                aimLine.visible = false;
+                return;
+            }
+            aimLine.visible = true;
+            const p = isCharging ? chargePower : 0.52;
+            const fwd = 3.8 + p * 3.8;
+            const up = 2.4 + p * 1.4;
+            const vx = -Math.sin(aimYaw) * fwd;
+            const vz = -Math.cos(aimYaw) * fwd;
+            const posAttr = aimLine.geometry.attributes.position;
+            const x0 = 0, y0 = 1.05, z0 = 0.28;
+            for (let i = 0; i < 18; i++) {
+                const t = i * 0.055;
+                posAttr.setXYZ(i, x0 + vx * t, y0 + up * t - 4.91 * t * t, z0 + vz * t);
+            }
+            posAttr.needsUpdate = true;
+        }
+
+        function animate() {
+            const dt = Math.min(clock.getDelta(), 0.05);
+
+            // Poll Quest gamepad buttons (A/B/X/Y, trigger, squeeze) during VR game over
+            if (renderer.xr.isPresenting && canRestartFromGameOver()) {
+                const session = renderer.xr.getSession();
+                if (session && session.inputSources) {
+                    for (const source of session.inputSources) {
+                        const gp = source.gamepad;
+                        if (gp && gp.buttons) {
+                            // 0: trigger, 1: squeeze/grip, 4: A/X, 5: B/Y
+                            const indices = [0, 1, 4, 5];
+                            if (indices.some(idx => gp.buttons[idx] && gp.buttons[idx].pressed)) {
+                                AudioFX.init();
+                                resetGame();
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Desktop charge meter oscillation
+            if (isCharging && gameState.phase === 'ready') {
+                chargePower = Math.min(1.0, chargePower + dt * 0.95);
+                document.getElementById('power-fill').style.width = `${Math.round(chargePower * 100)}%`;
+            }
+
+            // VR controller grabbing follow & velocity tracking
+            if (isVRGrabbing && activeVRController) {
+                activeVRController.getWorldPosition(tmpVec);
+                activeVRController.getWorldQuaternion(tmpQuat);
+                batonBody.position.set(tmpVec.x, tmpVec.y, tmpVec.z);
+                batonBody.quaternion.set(tmpQuat.x, tmpQuat.y, tmpQuat.z, tmpQuat.w);
+                vrHistory.push({ t: performance.now(), pos: tmpVec.clone() });
+                if (vrHistory.length > 6) vrHistory.shift();
+            } else if (gameState.phase === 'ready' && !renderer.xr.isPresenting) {
+                // Keep baton ready in front of desktop camera
+                camera.lookAt(Math.sin(-aimYaw) * 4, 0.22, RACK_Z);
+                batonBody.quaternion.setFromEuler(0, aimYaw, Math.PI / 2);
+            }
+
+            world.step(1 / 60, dt, 3);
+
+            // Sync Three.js meshes with physics bodies
+            batonMesh.position.copy(batonBody.position);
+            batonMesh.quaternion.copy(batonBody.quaternion);
+            pins.forEach(p => {
+                p.mesh.position.copy(p.body.position);
+                p.mesh.quaternion.copy(p.body.quaternion);
+            });
+
+            updateAimLine();
+
+            // Monitor thrown baton & pins to settle and score
+            if (gameState.phase === 'thrown') {
+                gameState.throwElapsed += dt;
+                const batonSpeed = batonBody.velocity.length();
+                let movingPins = 0;
+                pins.forEach(p => {
+                    if (p.body.velocity.length() > 0.14 || p.body.angularVelocity.length() > 0.25) {
+                        movingPins++;
+                    }
+                });
+
+                if (batonSpeed < 0.18 && movingPins === 0 && gameState.throwElapsed > 0.8) {
+                    gameState.settleTimer += dt;
+                } else {
+                    gameState.settleTimer = 0;
+                }
+
+                if (gameState.settleTimer > 0.75 || gameState.throwElapsed > 4.2) {
+                    scoreThrow();
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        // Resize handling
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // Boot
+        rackPins();
+        resetBatonToHand();
+        updateUI();
+        update3DScoreboard();
+        renderer.setAnimationLoop(animate);
+    </script>
 </body>
 </html>
