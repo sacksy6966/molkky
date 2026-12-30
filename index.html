@@ -673,68 +673,138 @@
         // ============================================================
         // 6. PIN & BATON CREATION (Canvas Textures for Crisp Numbers)
         // ============================================================
-        function createPinNumberTexture(num, isTop = false) {
-            const c = document.createElement('canvas');
-            c.width = 256;
-            c.height = 256;
-            const ctx = c.getContext('2d');
+        const MAX_ANISO = renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 1;
+        const PIN_TOP_TILT = 0.58; // ~33° authentic Mölkky slanted top facing player
 
-            // Light birch wood background
-            ctx.fillStyle = isTop ? '#f2d3a0' : '#e5bd82';
-            ctx.fillRect(0, 0, 256, 256);
-
-            // Subtle wood rings/grain
-            ctx.strokeStyle = 'rgba(155, 105, 50, 0.16)';
-            ctx.lineWidth = 3;
-            for (let i = 1; i < 8; i++) {
-                ctx.beginPath();
-                if (isTop) ctx.arc(128, 128, i * 18, 0, Math.PI * 2);
-                else { ctx.moveTo(0, i * 32); ctx.lineTo(256, i * 32); }
-                ctx.stroke();
-            }
-
-            // Crisp dark number
-            ctx.fillStyle = '#1b1610';
+        function drawBoldPinNumber(ctx, num, cx, cy, fontSize, maxWidth) {
+            ctx.fillStyle = '#050505';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.font = isTop ? '800 132px Inter, sans-serif' : '800 112px Inter, sans-serif';
-            ctx.fillText(String(num), 128, 134);
+            const label = String(num);
+            ctx.font = `900 ${fontSize}px 'Arial Black', 'Inter', system-ui, sans-serif`;
+            ctx.fillText(label, cx, cy, maxWidth);
+            // Extra stroke pass keeps digits chunky & crisp at VR distance
+            ctx.lineWidth = Math.max(2, Math.round(fontSize * 0.025));
+            ctx.strokeStyle = '#050505';
+            ctx.strokeText(label, cx, cy, maxWidth);
+        }
+
+        function createPinTopTexture(num) {
+            const c = document.createElement('canvas');
+            c.width = 512;
+            c.height = 512;
+            const ctx = c.getContext('2d');
+
+            // High-contrast bright cream face with dark birch rim
+            ctx.fillStyle = '#fffdf5';
+            ctx.fillRect(0, 0, 512, 512);
+            ctx.strokeStyle = '#3a2716';
+            ctx.lineWidth = 22;
+            ctx.beginPath();
+            ctx.arc(256, 256, 240, 0, Math.PI * 2);
+            ctx.stroke();
+
+            const isDouble = num >= 10;
+            drawBoldPinNumber(ctx, num, 256, 268, isDouble ? 290 : 340, 340);
 
             const tex = new THREE.CanvasTexture(c);
             tex.colorSpace = THREE.SRGBColorSpace;
+            tex.anisotropy = MAX_ANISO;
             return tex;
+        }
+
+        function createPinSideTexture(num) {
+            // 1024x512 matches the ~2:1 circumference:height ratio of the sleeve (square pixels)
+            const c = document.createElement('canvas');
+            c.width = 1024;
+            c.height = 512;
+            const ctx = c.getContext('2d');
+
+            // Fill sides with birch wood color so edges blend cleanly into the pin body
+            ctx.fillStyle = '#e6be83';
+            ctx.fillRect(0, 0, 1024, 512);
+
+            // Draw high-contrast cream number panels on BOTH front (u=0.25) and back (u=0.75)
+            const panelW = 350;
+            const panelH = 480;
+            const isDouble = num >= 10;
+            [256, 768].forEach((cx) => {
+                const x = cx - panelW / 2;
+                const y = (512 - panelH) / 2;
+                ctx.fillStyle = '#fffdf5';
+                ctx.fillRect(x, y, panelW, panelH);
+
+                ctx.strokeStyle = '#3a2716';
+                ctx.lineWidth = 16;
+                ctx.strokeRect(x + 8, y + 8, panelW - 16, panelH - 16);
+
+                drawBoldPinNumber(ctx, num, cx, 266, isDouble ? 300 : 380, 290);
+            });
+
+            const tex = new THREE.CanvasTexture(c);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.anisotropy = MAX_ANISO;
+            return tex;
+        }
+
+        // Shared slanted cylinder geometry (exact same height & radius proportions)
+        function createSlantedPinBodyGeo() {
+            const geo = new THREE.CylinderGeometry(PIN_RADIUS, PIN_RADIUS, PIN_HEIGHT, 24, 1, true);
+            const pos = geo.attributes.position;
+            const tanTilt = Math.tan(PIN_TOP_TILT);
+            const topY = PIN_HEIGHT / 2;
+            for (let i = 0; i < pos.count; i++) {
+                const y = pos.getY(i);
+                if (y > 0) {
+                    const z = pos.getZ(i);
+                    pos.setY(i, topY - (z + PIN_RADIUS) * tanTilt);
+                }
+            }
+            geo.computeVertexNormals();
+            return geo;
         }
 
         const pins = [];
         const pinWoodMat = new THREE.MeshStandardMaterial({ map: createWoodTexture('#e6be83', '#b9884a'), roughness: 0.68 });
+        const pinBodyGeo = createSlantedPinBodyGeo();
+        const pinBottomGeo = new THREE.CircleGeometry(PIN_RADIUS, 24);
+        const pinTopGeo = new THREE.CircleGeometry(PIN_RADIUS * 0.99, 24);
+        pinTopGeo.scale(1, 1 / Math.cos(PIN_TOP_TILT), 1);
+        const pinSleeveHeight = 0.102;
+        const pinSleeveGeo = new THREE.CylinderGeometry(PIN_RADIUS + 0.0009, PIN_RADIUS + 0.0009, pinSleeveHeight, 24, 1, true);
 
         function createPin(num, x, z) {
             const group = new THREE.Group();
 
-            // Main cylinder body
-            const bodyMesh = new THREE.Mesh(
-                new THREE.CylinderGeometry(PIN_RADIUS, PIN_RADIUS, PIN_HEIGHT, 18),
-                pinWoodMat
-            );
+            // Slanted wooden cylinder body
+            const bodyMesh = new THREE.Mesh(pinBodyGeo, pinWoodMat);
             bodyMesh.castShadow = true;
             bodyMesh.receiveShadow = true;
             group.add(bodyMesh);
 
-            // Front readable number badge
-            const sideBadge = new THREE.Mesh(
-                new THREE.PlaneGeometry(PIN_RADIUS * 1.45, PIN_RADIUS * 1.45),
-                new THREE.MeshBasicMaterial({ map: createPinNumberTexture(num, false) })
-            );
-            sideBadge.position.set(0, 0.015, PIN_RADIUS + 0.0015);
-            group.add(sideBadge);
+            // Solid bottom cap
+            const bottomCap = new THREE.Mesh(pinBottomGeo, pinWoodMat);
+            bottomCap.rotation.x = Math.PI / 2;
+            bottomCap.position.y = -PIN_HEIGHT / 2;
+            group.add(bottomCap);
 
-            // Angled/beveled top face (authentic Mölkky look, readable from throwing line)
-            const topCap = new THREE.Mesh(
-                new THREE.CircleGeometry(PIN_RADIUS * 0.96, 18),
-                new THREE.MeshBasicMaterial({ map: createPinNumberTexture(num, true) })
+            // High-contrast wrap sleeve with large bold front & back numbers
+            // Rotated -PI/2 so u=0.25 faces +Z (toward player) and u=0.75 faces -Z (back)
+            const sleeveMesh = new THREE.Mesh(
+                pinSleeveGeo,
+                new THREE.MeshBasicMaterial({ map: createPinSideTexture(num) })
             );
-            topCap.position.set(0, PIN_HEIGHT / 2 + 0.004, 0.002);
-            topCap.rotation.x = -Math.PI / 2 + 0.42; // angled toward player
+            sleeveMesh.rotation.y = -Math.PI / 2;
+            sleeveMesh.position.y = -0.010; // spans 2.65cm..12.85cm above ground, below front bevel
+            group.add(sleeveMesh);
+
+            // Flush beveled top face (authentic Mölkky angled cap, zero clipping)
+            const topCap = new THREE.Mesh(
+                pinTopGeo,
+                new THREE.MeshBasicMaterial({ map: createPinTopTexture(num) })
+            );
+            topCap.position.set(0, PIN_HEIGHT / 2 - PIN_RADIUS * Math.tan(PIN_TOP_TILT) + 0.0008, 0);
+            topCap.rotation.x = -Math.PI / 2 + PIN_TOP_TILT;
             group.add(topCap);
 
             scene.add(group);
