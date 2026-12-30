@@ -82,11 +82,17 @@
             <button id="mode-toggle" class="hud-glass hover:bg-white/20 text-white text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl transition active:scale-95">
                 Mode: Solo
             </button>
+            <button id="miss-rule-toggle" class="hud-glass hover:bg-white/20 text-white text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl transition active:scale-95">
+                3-Miss Out: Off
+            </button>
             <button id="sound-toggle" class="hud-glass hover:bg-white/20 text-white text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl transition active:scale-95">
                 Sound: On
             </button>
-            <button id="reset-btn" class="hud-glass hover:bg-rose-500/40 text-white text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl transition active:scale-95">
+            <button id="reset-btn" class="hud-glass hover:bg-white/20 text-white text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl transition active:scale-95">
                 New Game
+            </button>
+            <button id="exit-btn" class="hud-glass hover:bg-rose-500/40 text-white text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl transition active:scale-95">
+                Exit
             </button>
         </div>
     </div>
@@ -107,19 +113,24 @@
             <div id="power-fill" class="h-full power-fill w-0 rounded-full"></div>
         </div>
         <div class="hud-glass text-white/90 text-xs sm:text-sm px-4 py-2 rounded-xl text-center shadow-lg">
-            Move mouse to aim • <strong>Hold Click</strong> to charge • <strong>Release</strong> to toss • Right-drag to look
+            Move mouse to aim • <strong>Hold Click</strong> to charge • <strong>Release</strong> to toss • Right-drag to look • <strong>Esc</strong> to exit
         </div>
     </div>
 
-    <!-- Win / Game Over Modal -->
+    <!-- Win / Game Over / Exit Modal -->
     <div id="end-modal" class="fixed inset-0 bg-black/50 backdrop-blur-sm hidden items-center justify-center z-30 p-4">
         <div class="bg-[#1e2a1b] border border-amber-300/40 text-white rounded-3xl p-6 max-w-sm w-full text-center shadow-2xl">
             <div id="end-emoji" class="text-5xl mb-2">🏆</div>
             <h2 id="end-title" class="text-2xl font-extrabold text-amber-300 mb-1">Exact 50!</h2>
             <p id="end-subtitle" class="text-sm text-white/80 mb-5">You won in 8 throws.</p>
-            <button id="modal-restart" class="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-base transition active:scale-95 shadow-lg">
-                Play Again
-            </button>
+            <div class="flex flex-col gap-2.5">
+                <button id="modal-resume" class="hidden w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-base transition active:scale-95 shadow-lg">
+                    Resume Game
+                </button>
+                <button id="modal-restart" class="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-base transition active:scale-95 shadow-lg">
+                    Play Again
+                </button>
+            </div>
         </div>
     </div>
 
@@ -275,12 +286,14 @@
 
         const gameState = {
             mode: 'solo', // 'solo' | '2p'
+            threeMissOut: false,
             currentPlayer: 0,
             players: [
                 { name: 'Player 1', score: 0, misses: 0, throws: 0, eliminated: false },
                 { name: 'Player 2', score: 0, misses: 0, throws: 0, eliminated: false }
             ],
-            phase: 'ready', // 'ready' | 'charging' | 'thrown' | 'settling' | 'gameover'
+            phase: 'ready', // 'ready' | 'charging' | 'thrown' | 'settling' | 'paused' | 'gameover'
+            pausedFromPhase: 'ready',
             lastResultText: 'Ready! Throw toward the pins.',
             gameOverTitle: '',
             gameOverHint: '',
@@ -540,6 +553,12 @@
             ctx.font = 'bold 34px Inter, sans-serif';
             ctx.fillText('MÖLKKY', 256, 56);
 
+            ctx.textAlign = 'right';
+            ctx.fillStyle = 'rgba(226, 232, 240, 0.78)';
+            ctx.font = 'bold 16px Inter, sans-serif';
+            ctx.fillText('B/Y: Exit VR', 490, 36);
+            ctx.textAlign = 'center';
+
             if (gameState.mode === 'solo') {
                 const p = gameState.players[0];
                 ctx.fillStyle = '#ffffff';
@@ -549,8 +568,13 @@
                 ctx.font = 'bold 26px Inter, sans-serif';
                 ctx.fillStyle = '#a7f3d0';
                 ctx.fillText(`Throws: ${p.throws}`, 156, 210);
-                ctx.fillStyle = p.misses > 0 ? '#fda4af' : '#cbd5e1';
-                ctx.fillText(`Misses: ${'X '.repeat(p.misses) + '- '.repeat(3 - p.misses)}`, 356, 210);
+                if (gameState.threeMissOut) {
+                    ctx.fillStyle = p.misses > 0 ? '#fda4af' : '#cbd5e1';
+                    ctx.fillText(`Misses: ${'X '.repeat(p.misses) + '- '.repeat(Math.max(0, 3 - p.misses))}`, 356, 210);
+                } else {
+                    ctx.fillStyle = '#cbd5e1';
+                    ctx.fillText('3-Miss: Off', 356, 210);
+                }
             } else {
                 const p1 = gameState.players[0];
                 const p2 = gameState.players[1];
@@ -564,8 +588,13 @@
                 ctx.font = 'bold 58px Inter, sans-serif';
                 ctx.fillText(`${p1.score}`, 136, 174);
                 ctx.font = 'bold 22px Inter, sans-serif';
-                ctx.fillStyle = p1.misses > 0 ? '#fda4af' : '#cbd5e1';
-                ctx.fillText(`Misses: ${'X '.repeat(p1.misses) + '- '.repeat(Math.max(0, 3 - p1.misses))}`, 136, 205);
+                if (gameState.threeMissOut) {
+                    ctx.fillStyle = p1.misses > 0 ? '#fda4af' : '#cbd5e1';
+                    ctx.fillText(`Misses: ${'X '.repeat(p1.misses) + '- '.repeat(Math.max(0, 3 - p1.misses))}`, 136, 205);
+                } else {
+                    ctx.fillStyle = '#a7f3d0';
+                    ctx.fillText(`Throws: ${p1.throws}`, 136, 205);
+                }
 
                 // P2 box
                 ctx.fillStyle = gameState.currentPlayer === 1 ? 'rgba(246, 207, 127, 0.22)' : 'rgba(255,255,255,0.05)';
@@ -577,8 +606,13 @@
                 ctx.font = 'bold 58px Inter, sans-serif';
                 ctx.fillText(`${p2.score}`, 376, 174);
                 ctx.font = 'bold 22px Inter, sans-serif';
-                ctx.fillStyle = p2.misses > 0 ? '#fda4af' : '#cbd5e1';
-                ctx.fillText(`Misses: ${'X '.repeat(p2.misses) + '- '.repeat(Math.max(0, 3 - p2.misses))}`, 376, 205);
+                if (gameState.threeMissOut) {
+                    ctx.fillStyle = p2.misses > 0 ? '#fda4af' : '#cbd5e1';
+                    ctx.fillText(`Misses: ${'X '.repeat(p2.misses) + '- '.repeat(Math.max(0, 3 - p2.misses))}`, 376, 205);
+                } else {
+                    ctx.fillStyle = '#a7f3d0';
+                    ctx.fillText(`Throws: ${p2.throws}`, 376, 205);
+                }
             }
 
             // Last throw reason / Game Over VR prompt
@@ -797,9 +831,21 @@
         // 7. VR (WEBXR) CONTROLLERS: GRAB-THROW + TRIGGER FALLBACK
         // ============================================================
         const vrButton = document.getElementById('vr-button');
+        let activeVRSession = null;
         let activeVRController = null;
         let isVRGrabbing = false;
+        let exitButtonWasDown = false;
         const vrHistory = []; // track last few frames of controller position for velocity throw
+
+        async function exitVRSession() {
+            if (activeVRSession) {
+                const s = activeVRSession;
+                activeVRSession = null;
+                try {
+                    await s.end();
+                } catch (_) {}
+            }
+        }
 
         if ('xr' in navigator) {
             navigator.xr.isSessionSupported('immersive-vr').then((supported) => {
@@ -807,21 +853,29 @@
                     vrButton.classList.remove('hidden');
                     vrButton.addEventListener('click', async () => {
                         AudioFX.init();
+                        if (activeVRSession) {
+                            await exitVRSession();
+                            return;
+                        }
                         try {
                             const session = await navigator.xr.requestSession('immersive-vr', {
                                 optionalFeatures: ['local-floor', 'bounded-floor']
                             });
+                            activeVRSession = session;
                             await renderer.xr.setSession(session);
-                            vrButton.textContent = 'VR Active';
+                            vrButton.textContent = 'EXIT VR';
                             session.addEventListener('end', () => {
+                                activeVRSession = null;
                                 vrButton.textContent = 'ENTER VR';
                                 isVRGrabbing = false;
                                 activeVRController = null;
+                                exitButtonWasDown = false;
                                 vrHistory.length = 0;
                                 camera.position.set(0, 1.55, 0.85);
                                 camera.lookAt(Math.sin(-aimYaw) * 4, 0.22, RACK_Z);
                             });
                         } catch (err) {
+                            activeVRSession = null;
                             showToast('Could not start VR session');
                         }
                     });
@@ -1010,8 +1064,12 @@
 
             if (fallen.length === 0) {
                 points = 0;
-                player.misses += 1;
-                reason = `Miss! (${player.misses}/3)`;
+                if (gameState.threeMissOut) {
+                    player.misses += 1;
+                    reason = `Miss! (${player.misses}/3)`;
+                } else {
+                    reason = 'Miss! (0 pts)';
+                }
                 AudioFX.playBuzz();
             } else {
                 player.misses = 0;
@@ -1032,7 +1090,7 @@
                         `${player.name} Wins!`,
                         `Exact 50 reached in ${player.throws} throws.`,
                         '50! YOU WIN!',
-                        'TRIGGER TO PLAY AGAIN'
+                        'TRIGGER/A/X: PLAY • B/Y: EXIT'
                     );
                     return;
                 } else if (player.score > 50) {
@@ -1059,8 +1117,8 @@
             gameState.lastResultText = reason;
             showToast(reason);
 
-            // Check 3 consecutive misses elimination
-            if (player.misses >= 3) {
+            // Check 3 consecutive misses elimination (optional rule, off by default)
+            if (gameState.threeMissOut && player.misses >= 3) {
                 player.eliminated = true;
                 if (gameState.mode === 'solo') {
                     triggerGameOver(
@@ -1068,7 +1126,7 @@
                         'Game Over',
                         '3 consecutive misses eliminated you.',
                         'GAME OVER - 3 MISSES',
-                        'SQUEEZE TRIGGER TO RESTART'
+                        'TRIGGER/A/X: PLAY • B/Y: EXIT'
                     );
                     return;
                 } else {
@@ -1079,7 +1137,7 @@
                             'Match Over',
                             'Both players were eliminated.',
                             'GAME OVER - 3 MISSES',
-                            'SQUEEZE TRIGGER TO RESTART'
+                            'TRIGGER/A/X: PLAY • B/Y: EXIT'
                         );
                         return;
                     }
@@ -1118,6 +1176,13 @@
             const badge = document.getElementById('mode-badge');
             badge.textContent = gameState.mode === 'solo' ? 'Solo' : '2P Hotseat';
             document.getElementById('mode-toggle').textContent = `Mode: ${gameState.mode === 'solo' ? 'Solo' : '2P'}`;
+            document.getElementById('miss-rule-toggle').textContent = `3-Miss Out: ${gameState.threeMissOut ? 'On' : 'Off'}`;
+
+            const missMarksEl = document.getElementById('miss-marks');
+            const formatMisses = (m) => {
+                if (!gameState.threeMissOut) return 'Off';
+                return 'X'.repeat(m) + '-'.repeat(Math.max(0, 3 - m));
+            };
 
             if (gameState.mode === 'solo') {
                 const p = gameState.players[0];
@@ -1127,7 +1192,7 @@
                         <span class="text-lg font-extrabold">${p.score} / 50</span>
                     </div>`;
                 document.getElementById('throw-count').textContent = p.throws;
-                document.getElementById('miss-marks').textContent = 'X'.repeat(p.misses) + '-'.repeat(3 - p.misses);
+                missMarksEl.textContent = formatMisses(p.misses);
             } else {
                 scoresEl.innerHTML = gameState.players.map((p, i) => `
                     <div class="flex items-center justify-between gap-4 ${i === gameState.currentPlayer ? 'text-amber-300' : 'text-white/75'}">
@@ -1136,17 +1201,58 @@
                     </div>`).join('');
                 const cp = gameState.players[gameState.currentPlayer];
                 document.getElementById('throw-count').textContent = cp.throws;
-                document.getElementById('miss-marks').textContent = 'X'.repeat(cp.misses) + '-'.repeat(3 - cp.misses);
+                missMarksEl.textContent = formatMisses(cp.misses);
             }
+            missMarksEl.classList.toggle('text-rose-400', gameState.threeMissOut);
+            missMarksEl.classList.toggle('text-white/50', !gameState.threeMissOut);
+            missMarksEl.classList.toggle('tracking-widest', gameState.threeMissOut);
         }
 
-        function showEndModal(emoji, title, subtitle) {
+        function showEndModal(emoji, title, subtitle, canResume = false) {
             document.getElementById('end-emoji').textContent = emoji;
             document.getElementById('end-title').textContent = title;
             document.getElementById('end-subtitle').textContent = subtitle;
+            const resumeBtn = document.getElementById('modal-resume');
+            resumeBtn.classList.toggle('hidden', !canResume);
+            document.getElementById('modal-restart').textContent = canResume ? 'New Game' : 'Play Again';
             const m = document.getElementById('end-modal');
             m.classList.remove('hidden');
             m.classList.add('flex');
+        }
+
+        async function exitGame() {
+            isCharging = false;
+            document.getElementById('power-container').style.opacity = '0';
+            isVRGrabbing = false;
+            activeVRController = null;
+            vrHistory.length = 0;
+
+            if (activeVRSession) {
+                await exitVRSession();
+            }
+
+            if (gameState.phase === 'gameover') {
+                return;
+            }
+            if (gameState.phase !== 'paused') {
+                gameState.pausedFromPhase = gameState.phase;
+                gameState.phase = 'paused';
+            }
+
+            const p = gameState.players[gameState.currentPlayer];
+            const subtitle = gameState.mode === 'solo'
+                ? `Score: ${p.score} / 50 • Throws: ${p.throws}`
+                : `P1: ${gameState.players[0].score} • P2: ${gameState.players[1].score}`;
+            showEndModal('👋', 'Game Exited', subtitle, true);
+        }
+
+        function resumeGame() {
+            if (gameState.phase !== 'paused') return;
+            gameState.phase = gameState.pausedFromPhase || 'ready';
+            document.getElementById('end-modal').classList.add('hidden');
+            document.getElementById('end-modal').classList.remove('flex');
+            aimLine.visible = gameState.phase === 'ready' && !renderer.xr.isPresenting;
+            showToast('Resumed!');
         }
 
         function resetGame() {
@@ -1160,6 +1266,8 @@
             gameState.gameOverTitle = '';
             gameState.gameOverHint = '';
             gameState.gameOverTime = 0;
+            isCharging = false;
+            document.getElementById('power-container').style.opacity = '0';
             isVRGrabbing = false;
             activeVRController = null;
             vrHistory.length = 0;
@@ -1174,17 +1282,36 @@
         }
 
         document.getElementById('reset-btn').addEventListener('click', () => { AudioFX.init(); resetGame(); });
+        document.getElementById('exit-btn').addEventListener('click', () => { AudioFX.init(); exitGame(); });
+        document.getElementById('modal-resume').addEventListener('click', () => { AudioFX.init(); resumeGame(); });
         document.getElementById('modal-restart').addEventListener('click', () => { AudioFX.init(); resetGame(); });
         window.addEventListener('keydown', (e) => {
             if (e.key === 'r' || e.key === 'R') {
                 AudioFX.init();
                 resetGame();
+            } else if (e.key === 'Escape') {
+                if (gameState.phase === 'paused' && !activeVRSession) {
+                    resumeGame();
+                } else {
+                    exitGame();
+                }
             }
         });
         document.getElementById('mode-toggle').addEventListener('click', () => {
             AudioFX.init();
             gameState.mode = gameState.mode === 'solo' ? '2p' : 'solo';
             resetGame();
+        });
+        document.getElementById('miss-rule-toggle').addEventListener('click', () => {
+            AudioFX.init();
+            gameState.threeMissOut = !gameState.threeMissOut;
+            gameState.players.forEach(p => {
+                p.misses = 0;
+                if (!gameState.threeMissOut) p.eliminated = false;
+            });
+            updateUI();
+            update3DScoreboard();
+            showToast(`3-Miss rule: ${gameState.threeMissOut ? 'On' : 'Off'}`);
         });
         document.getElementById('sound-toggle').addEventListener('click', (e) => {
             AudioFX.init();
@@ -1222,21 +1349,36 @@
         function animate() {
             const dt = Math.min(clock.getDelta(), 0.05);
 
-            // Poll Quest gamepad buttons (A/B/X/Y, trigger, squeeze) during VR game over
-            if (renderer.xr.isPresenting && canRestartFromGameOver()) {
+            // Poll Quest gamepad buttons in VR:
+            // B/Y (button 5) exits VR at any time; trigger/grip/A/X restart after game over.
+            if (renderer.xr.isPresenting) {
                 const session = renderer.xr.getSession();
                 if (session && session.inputSources) {
+                    let exitDown = false;
+                    let restartPressed = false;
                     for (const source of session.inputSources) {
                         const gp = source.gamepad;
-                        if (gp && gp.buttons) {
-                            // 0: trigger, 1: squeeze/grip, 4: A/X, 5: B/Y
-                            const indices = [0, 1, 4, 5];
-                            if (indices.some(idx => gp.buttons[idx] && gp.buttons[idx].pressed)) {
-                                AudioFX.init();
-                                resetGame();
-                                break;
+                        if (!gp || !gp.buttons) continue;
+                        if (gp.buttons[5] && gp.buttons[5].pressed) {
+                            exitDown = true;
+                        }
+                        if (canRestartFromGameOver()) {
+                            // 0: trigger, 1: squeeze/grip, 4: A/X
+                            const restartIndices = [0, 1, 4];
+                            if (restartIndices.some(idx => gp.buttons[idx] && gp.buttons[idx].pressed)) {
+                                restartPressed = true;
                             }
                         }
+                    }
+                    if (exitDown && !exitButtonWasDown) {
+                        exitButtonWasDown = true;
+                        exitGame();
+                        return;
+                    }
+                    exitButtonWasDown = exitDown;
+                    if (restartPressed) {
+                        AudioFX.init();
+                        resetGame();
                     }
                 }
             }
@@ -1261,38 +1403,42 @@
                 batonBody.quaternion.setFromEuler(0, aimYaw, Math.PI / 2);
             }
 
-            world.step(1 / 60, dt, 3);
+            if (gameState.phase !== 'paused') {
+                world.step(1 / 60, dt, 3);
 
-            // Sync Three.js meshes with physics bodies
-            batonMesh.position.copy(batonBody.position);
-            batonMesh.quaternion.copy(batonBody.quaternion);
-            pins.forEach(p => {
-                p.mesh.position.copy(p.body.position);
-                p.mesh.quaternion.copy(p.body.quaternion);
-            });
-
-            updateAimLine();
-
-            // Monitor thrown baton & pins to settle and score
-            if (gameState.phase === 'thrown') {
-                gameState.throwElapsed += dt;
-                const batonSpeed = batonBody.velocity.length();
-                let movingPins = 0;
+                // Sync Three.js meshes with physics bodies
+                batonMesh.position.copy(batonBody.position);
+                batonMesh.quaternion.copy(batonBody.quaternion);
                 pins.forEach(p => {
-                    if (p.body.velocity.length() > 0.14 || p.body.angularVelocity.length() > 0.25) {
-                        movingPins++;
-                    }
+                    p.mesh.position.copy(p.body.position);
+                    p.mesh.quaternion.copy(p.body.quaternion);
                 });
 
-                if (batonSpeed < 0.18 && movingPins === 0 && gameState.throwElapsed > 0.8) {
-                    gameState.settleTimer += dt;
-                } else {
-                    gameState.settleTimer = 0;
-                }
+                updateAimLine();
 
-                if (gameState.settleTimer > 0.75 || gameState.throwElapsed > 4.2) {
-                    scoreThrow();
+                // Monitor thrown baton & pins to settle and score
+                if (gameState.phase === 'thrown') {
+                    gameState.throwElapsed += dt;
+                    const batonSpeed = batonBody.velocity.length();
+                    let movingPins = 0;
+                    pins.forEach(p => {
+                        if (p.body.velocity.length() > 0.14 || p.body.angularVelocity.length() > 0.25) {
+                            movingPins++;
+                        }
+                    });
+
+                    if (batonSpeed < 0.18 && movingPins === 0 && gameState.throwElapsed > 0.8) {
+                        gameState.settleTimer += dt;
+                    } else {
+                        gameState.settleTimer = 0;
+                    }
+
+                    if (gameState.settleTimer > 0.75 || gameState.throwElapsed > 4.2) {
+                        scoreThrow();
+                    }
                 }
+            } else {
+                updateAimLine();
             }
 
             renderer.render(scene, camera);
