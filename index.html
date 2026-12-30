@@ -309,7 +309,7 @@
         const container = document.getElementById('canvas-container');
         const scene = new THREE.Scene();
         scene.background = new THREE.Color(0x88c9f2);
-        scene.fog = new THREE.FogExp2(0x9bd2f2, 0.018);
+        scene.fog = new THREE.FogExp2(0x9bd2f2, 0.015);
 
         const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.05, 120);
         camera.position.set(0, 1.55, 0.85);
@@ -341,7 +341,7 @@
         sunLight.shadow.mapSize.set(2048, 2048);
         sunLight.shadow.camera.near = 1;
         sunLight.shadow.camera.far = 30;
-        const d = 8;
+        const d = 12;
         sunLight.shadow.camera.left = -d;
         sunLight.shadow.camera.right = d;
         sunLight.shadow.camera.top = d;
@@ -382,13 +382,11 @@
         ground.receiveShadow = true;
         scene.add(ground);
 
-        // Lane mowed strip for crisp depth cues
+        // Shared lane geometries & materials
         const laneMat = new THREE.MeshStandardMaterial({ color: 0x62a043, roughness: 0.95 });
-        const laneStrip = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 10), laneMat);
-        laneStrip.rotation.x = -Math.PI / 2;
-        laneStrip.position.set(0, 0.002, -3.5);
-        laneStrip.receiveShadow = true;
-        scene.add(laneStrip);
+        const laneStripGeo = new THREE.PlaneGeometry(2.6, 10);
+        const throwLineGeo = new THREE.CylinderGeometry(0.032, 0.032, 1.35, 14);
+        const borderLogGeo = new THREE.CylinderGeometry(0.055, 0.06, 9.0, 10);
 
         // Wood material helper
         function createWoodTexture(base = '#dfb47c', grain = '#c18e52') {
@@ -413,96 +411,310 @@
         }
         const logTex = createWoodTexture('#8a5e34', '#5c3b1e');
         const logMat = new THREE.MeshStandardMaterial({ map: logTex, roughness: 0.85 });
-
-        // Throwing line (mölkkaari)
         const lineMat = new THREE.MeshStandardMaterial({ color: 0xe6c28b, roughness: 0.75 });
-        const throwLine = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 1.35, 14), lineMat);
-        throwLine.rotation.z = Math.PI / 2;
-        throwLine.position.set(0, 0.032, 0);
-        throwLine.castShadow = true;
-        throwLine.receiveShadow = true;
-        scene.add(throwLine);
 
-        // Side wooden border logs
-        [-1.35, 1.35].forEach(x => {
-            const log = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 9.0, 10), logMat);
-            log.rotation.x = Math.PI / 2;
-            log.position.set(x, 0.05, -4.0);
-            log.castShadow = true;
-            log.receiveShadow = true;
-            scene.add(log);
-        });
+        function addLaneBase(centerX) {
+            const strip = new THREE.Mesh(laneStripGeo, laneMat);
+            strip.rotation.x = -Math.PI / 2;
+            strip.position.set(centerX, 0.002, -3.5);
+            strip.receiveShadow = true;
+            scene.add(strip);
 
-        // Nordic Birch & Pine Trees around the meadow
-        function addBirchTree(x, z, scale = 1) {
+            const line = new THREE.Mesh(throwLineGeo, lineMat);
+            line.rotation.z = Math.PI / 2;
+            line.position.set(centerX, 0.032, 0);
+            line.castShadow = true;
+            line.receiveShadow = true;
+            scene.add(line);
+
+            [-1.35, 1.35].forEach(dx => {
+                const log = new THREE.Mesh(borderLogGeo, logMat);
+                log.rotation.x = Math.PI / 2;
+                log.position.set(centerX + dx, 0.05, -4.0);
+                log.castShadow = true;
+                log.receiveShadow = true;
+                scene.add(log);
+            });
+        }
+
+        // Player lane (center) plus atmospheric side lanes (left & right)
+        const SIDE_LANE_OFFSET = 4.6;
+        addLaneBase(0);
+        addLaneBase(-SIDE_LANE_OFFSET);
+        addLaneBase(SIDE_LANE_OFFSET);
+
+        // Shared Nordic Birch & Pine tree geometries/materials (fast on Quest 3s)
+        const birchTrunkGeo = new THREE.CylinderGeometry(0.09, 0.14, 2.8, 8);
+        const birchTrunkMat = new THREE.MeshStandardMaterial({ color: 0xece9e2, roughness: 0.85 });
+        const birchFoliageGeo1 = new THREE.DodecahedronGeometry(0.95, 1);
+        const birchFoliageGeo2 = new THREE.DodecahedronGeometry(0.65, 1);
+        const birchFoliageMats = [
+            new THREE.MeshStandardMaterial({ color: 0x5ca13c, roughness: 0.8 }),
+            new THREE.MeshStandardMaterial({ color: 0x6cb041, roughness: 0.82 }),
+            new THREE.MeshStandardMaterial({ color: 0x7fb446, roughness: 0.84 })
+        ];
+
+        const pineTrunkGeo = new THREE.CylinderGeometry(0.11, 0.16, 1.4, 7);
+        const pineTrunkMat = new THREE.MeshStandardMaterial({ color: 0x5f3d23, roughness: 0.9 });
+        const pineConeGeos = [
+            new THREE.ConeGeometry(1.15, 1.9, 8),
+            new THREE.ConeGeometry(0.89, 1.9, 8),
+            new THREE.ConeGeometry(0.63, 1.9, 8)
+        ];
+        const pineFoliageMats = [
+            new THREE.MeshStandardMaterial({ color: 0x2d6430, roughness: 0.85 }),
+            new THREE.MeshStandardMaterial({ color: 0x245529, roughness: 0.88 })
+        ];
+
+        function addBirchTree(x, z, scale = 1, variant = 0) {
             const g = new THREE.Group();
-            const trunk = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.09, 0.14, 2.8, 8),
-                new THREE.MeshStandardMaterial({ color: 0xece9e2, roughness: 0.85 })
-            );
+            const trunk = new THREE.Mesh(birchTrunkGeo, birchTrunkMat);
             trunk.position.y = 1.4;
             trunk.castShadow = true;
             g.add(trunk);
 
-            const foliageMat = new THREE.MeshStandardMaterial({ color: 0x5ca13c, roughness: 0.8 });
-            const c1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95, 1), foliageMat);
+            const foliageMat = birchFoliageMats[variant % birchFoliageMats.length];
+            const c1 = new THREE.Mesh(birchFoliageGeo1, foliageMat);
             c1.position.set(0, 3.0, 0);
             c1.scale.set(1, 1.15, 1);
             c1.castShadow = true;
             g.add(c1);
 
-            const c2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.65, 1), foliageMat);
+            const c2 = new THREE.Mesh(birchFoliageGeo2, foliageMat);
             c2.position.set(0.5, 2.6, 0.25);
             c2.castShadow = true;
             g.add(c2);
 
             g.position.set(x, 0, z);
+            g.rotation.y = (x * 1.3 + z * 0.7);
             g.scale.setScalar(scale);
             scene.add(g);
         }
 
-        function addPineTree(x, z, scale = 1) {
+        function addPineTree(x, z, scale = 1, variant = 0) {
             const g = new THREE.Group();
-            const trunk = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.11, 0.16, 1.4, 7),
-                new THREE.MeshStandardMaterial({ color: 0x5f3d23, roughness: 0.9 })
-            );
+            const trunk = new THREE.Mesh(pineTrunkGeo, pineTrunkMat);
             trunk.position.y = 0.7;
             trunk.castShadow = true;
             g.add(trunk);
 
-            const mat = new THREE.MeshStandardMaterial({ color: 0x2d6430, roughness: 0.85 });
+            const mat = pineFoliageMats[variant % pineFoliageMats.length];
             for (let i = 0; i < 3; i++) {
-                const cone = new THREE.Mesh(new THREE.ConeGeometry(1.15 - i * 0.26, 1.9, 8), mat);
+                const cone = new THREE.Mesh(pineConeGeos[i], mat);
                 cone.position.y = 1.8 + i * 1.15;
                 cone.castShadow = true;
                 g.add(cone);
             }
             g.position.set(x, 0, z);
+            g.rotation.y = (x * 0.9 - z * 1.1);
             g.scale.setScalar(scale);
             scene.add(g);
         }
 
-        // Populate background meadow ring
+        // Lush 360° Nordic forest ring clearing all 3 lanes (x in [-7.5, +7.5], z in [-9.8, +3.5])
         const treeCoords = [
-            [-5.5, -6, 'birch', 1.1], [5.8, -6.5, 'pine', 1.0], [-7.5, -10, 'pine', 1.3],
-            [7.5, -11, 'birch', 1.2], [-3.8, -12.5, 'pine', 1.15], [3.6, -13, 'birch', 1.05],
-            [0, -14.5, 'pine', 1.4], [-9, -3.5, 'birch', 0.95], [9.2, -3.0, 'pine', 1.1],
-            [-6.5, 2.5, 'pine', 0.9], [6.5, 2.0, 'birch', 0.95]
+            // Behind the fence (north / down-lane)
+            [-11.2, -11.4, 'pine', 1.25], [-8.8, -11.8, 'birch', 1.12], [-6.2, -12.2, 'pine', 1.32],
+            [-3.4, -11.6, 'birch', 1.05], [-0.4, -12.6, 'pine', 1.38], [2.8, -11.7, 'birch', 1.14],
+            [5.8, -12.4, 'pine', 1.28], [8.8, -11.6, 'birch', 1.10], [11.6, -11.2, 'pine', 1.22],
+            // Deeper second row behind fence for rich woodland depth
+            [-13.5, -15.5, 'birch', 1.35], [-10.0, -16.8, 'pine', 1.55], [-6.5, -17.5, 'birch', 1.40],
+            [-2.2, -18.2, 'pine', 1.62], [1.8, -17.6, 'pine', 1.48], [5.4, -16.8, 'birch', 1.32],
+            [9.4, -17.2, 'pine', 1.58], [13.8, -15.8, 'birch', 1.36],
+            // Left outer woodland (beyond left lane & scoreboard)
+            [-9.6, -8.2, 'pine', 1.15], [-10.8, -4.6, 'birch', 1.18], [-9.4, -1.2, 'pine', 1.06],
+            [-11.8, 2.2, 'birch', 1.12], [-14.2, -6.5, 'pine', 1.42], [-14.6, -1.8, 'birch', 1.30],
+            // Right outer woodland (beyond right lane & scoreboard)
+            [9.6, -8.0, 'birch', 1.12], [10.8, -4.4, 'pine', 1.22], [9.5, -0.8, 'birch', 1.04],
+            [11.9, 2.4, 'pine', 1.18], [14.4, -6.2, 'birch', 1.38], [14.8, -1.4, 'pine', 1.45],
+            // Behind the player (south, for full 360° VR immersion)
+            [-8.4, 5.6, 'pine', 1.16], [-5.2, 7.2, 'birch', 1.10], [-1.8, 8.6, 'pine', 1.24],
+            [2.1, 8.2, 'birch', 1.12], [5.6, 7.4, 'pine', 1.20], [8.6, 5.8, 'birch', 1.08],
+            [-11.5, 9.8, 'pine', 1.40], [0.2, 12.6, 'birch', 1.35], [11.2, 10.2, 'pine', 1.36]
         ];
-        treeCoords.forEach(([x, z, type, s]) => {
-            if (type === 'birch') addBirchTree(x, z, s);
-            else addPineTree(x, z, s);
+        treeCoords.forEach(([x, z, type, s], idx) => {
+            if (type === 'birch') addBirchTree(x, z, s, idx);
+            else addPineTree(x, z, s, idx);
         });
 
-        // Subtle bushes
+        // Rustic split-rail wooden fence behind all 3 lanes
+        const fenceMat = new THREE.MeshStandardMaterial({ color: 0x7c5836, roughness: 0.9 });
+        const fencePostGeo = new THREE.CylinderGeometry(0.06, 0.07, 1.05, 7);
+        const fenceRailGeo = new THREE.BoxGeometry(2.6, 0.08, 0.06);
+        const fenceZ = -9.5;
+        for (let x = -10.4; x <= 10.4 + 0.01; x += 2.6) {
+            const p = new THREE.Mesh(fencePostGeo, fenceMat);
+            p.position.set(x, 0.525, fenceZ);
+            p.castShadow = true;
+            p.receiveShadow = true;
+            scene.add(p);
+
+            if (x < 10.3) {
+                [0.42, 0.78].forEach(ry => {
+                    const rail = new THREE.Mesh(fenceRailGeo, fenceMat);
+                    rail.position.set(x + 1.3, ry, fenceZ);
+                    rail.castShadow = true;
+                    rail.receiveShadow = true;
+                    scene.add(rail);
+                });
+            }
+        }
+
+        // Subtle Nordic festival pennant bunting strung behind the 3 lanes
+        const bannerPostGeo = new THREE.CylinderGeometry(0.045, 0.055, 2.75, 8);
+        [-7.8, 7.8].forEach(px => {
+            const bp = new THREE.Mesh(bannerPostGeo, fenceMat);
+            bp.position.set(px, 1.375, fenceZ);
+            bp.castShadow = true;
+            scene.add(bp);
+        });
+        const ropeCurve = new THREE.QuadraticBezierCurve3(
+            new THREE.Vector3(-7.8, 2.68, fenceZ),
+            new THREE.Vector3(0, 2.02, fenceZ),
+            new THREE.Vector3(7.8, 2.68, fenceZ)
+        );
+        const ropeMesh = new THREE.Mesh(
+            new THREE.TubeGeometry(ropeCurve, 28, 0.012, 5, false),
+            new THREE.MeshBasicMaterial({ color: 0xf1e5cf })
+        );
+        scene.add(ropeMesh);
+
+        const pennantColors = [0xe11d48, 0xfacc15, 0x2563eb, 0xf8fafc, 0x16a34a];
+        const pennantGeo = new THREE.ConeGeometry(0.14, 0.34, 3);
+        const pennantMats = pennantColors.map(col => new THREE.MeshStandardMaterial({ color: col, roughness: 0.7 }));
+        for (let i = 1; i <= 17; i++) {
+            const t = i / 18;
+            const pt = ropeCurve.getPoint(t);
+            const flag = new THREE.Mesh(pennantGeo, pennantMats[i % pennantMats.length]);
+            flag.position.set(pt.x, pt.y - 0.17, pt.z);
+            flag.rotation.z = Math.PI;
+            flag.scale.set(1, 1, 0.2);
+            scene.add(flag);
+        }
+
+        // Wooden park benches outside the playing area
+        const benchPlankGeo = new THREE.BoxGeometry(1.5, 0.06, 0.42);
+        const benchBackGeo = new THREE.BoxGeometry(1.5, 0.34, 0.05);
+        const benchLegGeo = new THREE.BoxGeometry(0.08, 0.44, 0.36);
+        const benchSeatMat = new THREE.MeshStandardMaterial({ color: 0x9e6f40, roughness: 0.82 });
+        function addParkBench(x, z, rotY) {
+            const g = new THREE.Group();
+            const seat = new THREE.Mesh(benchPlankGeo, benchSeatMat);
+            seat.position.y = 0.45;
+            seat.castShadow = true;
+            seat.receiveShadow = true;
+            g.add(seat);
+
+            const back = new THREE.Mesh(benchBackGeo, benchSeatMat);
+            back.position.set(0, 0.78, -0.19);
+            back.rotation.x = -0.15;
+            back.castShadow = true;
+            g.add(back);
+
+            [-0.58, 0.58].forEach(lx => {
+                const leg = new THREE.Mesh(benchLegGeo, fenceMat);
+                leg.position.set(lx, 0.22, 0);
+                leg.castShadow = true;
+                g.add(leg);
+            });
+            g.position.set(x, 0, z);
+            g.rotation.y = rotY;
+            scene.add(g);
+        }
+        addParkBench(-7.5, 1.4, Math.PI / 2);
+        addParkBench(7.5, 1.4, -Math.PI / 2);
+        addParkBench(0, 4.6, Math.PI);
+
+        // Wooden carrying crates near side lanes (authentic park touch)
+        const crateGeo = new THREE.BoxGeometry(0.36, 0.24, 0.26);
+        const crateMat = new THREE.MeshStandardMaterial({ color: 0xc2935b, roughness: 0.85 });
+        [[-6.35, -0.35, 0.24], [6.35, -0.4, -0.31]].forEach(([x, z, ry]) => {
+            const crate = new THREE.Mesh(crateGeo, crateMat);
+            crate.position.set(x, 0.12, z);
+            crate.rotation.y = ry;
+            crate.castShadow = true;
+            crate.receiveShadow = true;
+            scene.add(crate);
+        });
+
+        // Bushes around the outer borders & fence line
+        const bushGeo = new THREE.DodecahedronGeometry(0.45, 1);
         const bushMat = new THREE.MeshStandardMaterial({ color: 0x458030, roughness: 0.9 });
-        [[-2.8, -7.8], [2.9, -7.4], [-2.5, -1.8], [2.6, -2.0]].forEach(([x, z]) => {
-            const b = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45, 1), bushMat);
-            b.position.set(x, 0.25, z);
-            b.scale.set(1.3, 0.7, 1.1);
+        [
+            [-8.4, -9.2, 1.2], [-6.6, -10.3, 1.0], [-2.5, -10.2, 1.1], [2.4, -10.1, 1.0],
+            [6.9, -10.4, 1.15], [8.5, -9.0, 1.25], [-8.6, -3.6, 0.95], [8.7, -3.4, 1.0],
+            [-7.2, 3.8, 1.05], [7.2, 3.6, 1.1], [-2.9, 5.2, 0.9], [3.1, 5.0, 0.95]
+        ].forEach(([x, z, s]) => {
+            const b = new THREE.Mesh(bushGeo, bushMat);
+            b.position.set(x, 0.22 * s, z);
+            b.scale.set(1.3 * s, 0.72 * s, 1.1 * s);
             b.castShadow = true;
             scene.add(b);
+        });
+
+        // Mossy low-poly boulders along the meadow perimeter
+        const rockGeo = new THREE.DodecahedronGeometry(0.35, 0);
+        const rockMat = new THREE.MeshStandardMaterial({ color: 0x8a8f88, roughness: 0.94 });
+        [
+            [-8.2, -7.2, 1.2], [-9.2, -2.5, 0.85], [8.4, -6.8, 1.0], [9.1, -2.0, 1.3],
+            [-4.6, -10.5, 0.9], [4.4, -10.6, 1.15], [-6.4, 5.4, 0.95], [6.6, 5.2, 0.8]
+        ].forEach(([x, z, s]) => {
+            const r = new THREE.Mesh(rockGeo, rockMat);
+            r.position.set(x, 0.14 * s, z);
+            r.scale.set(1.2 * s, 0.62 * s, 0.95 * s);
+            r.rotation.set(x * 0.2, z * 0.7, x * 0.1);
+            r.castShadow = true;
+            r.receiveShadow = true;
+            scene.add(r);
+        });
+
+        // Instanced meadow wildflowers around outer grass borders (3 draw calls total)
+        const flowerGeo = new THREE.SphereGeometry(0.055, 6, 5);
+        const flowerPalette = [0xfffbeb, 0xfde047, 0xd8b4fe];
+        const tmpMatrix = new THREE.Matrix4();
+        flowerPalette.forEach((color) => {
+            const count = 42;
+            const inst = new THREE.InstancedMesh(
+                flowerGeo,
+                new THREE.MeshBasicMaterial({ color }),
+                count
+            );
+            let placed = 0;
+            while (placed < count) {
+                const angle = Math.random() * Math.PI * 2;
+                const rx = 7.8 + Math.random() * 8.5;
+                const rz = 6.5 + Math.random() * 9.0;
+                const fx = Math.cos(angle) * rx;
+                const fz = -3.0 + Math.sin(angle) * rz;
+                // Keep off the 3 mowed lanes
+                if (Math.abs(fx) < 7.0 && fz > -9.2 && fz < 2.4) continue;
+                tmpMatrix.makeScale(0.8 + Math.random() * 0.6, 0.65, 0.8 + Math.random() * 0.6);
+                tmpMatrix.setPosition(fx, 0.04, fz);
+                inst.setMatrixAt(placed++, tmpMatrix);
+            }
+            inst.instanceMatrix.needsUpdate = true;
+            scene.add(inst);
+        });
+
+        // Soft drifting summer clouds overhead
+        const clouds = [];
+        const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.86 });
+        const cloudPuffGeo = new THREE.IcosahedronGeometry(1.8, 1);
+        [
+            [-14, 15, -24, 1.4], [4, 17, -28, 1.7], [20, 14, -22, 1.3],
+            [-22, 16, -8, 1.2], [18, 18, -4, 1.5], [0, 16, 18, 1.3]
+        ].forEach(([x, y, z, s]) => {
+            const cg = new THREE.Group();
+            [[-1.6, -0.2, 0, 0.78], [0, 0.25, 0.1, 1.0], [1.7, -0.15, -0.1, 0.82]].forEach(([px, py, pz, ps]) => {
+                const puff = new THREE.Mesh(cloudPuffGeo, cloudMat);
+                puff.position.set(px, py, pz);
+                puff.scale.set(ps * 1.25, ps * 0.58, ps * 0.9);
+                cg.add(puff);
+            });
+            cg.position.set(x, y, z);
+            cg.scale.setScalar(s);
+            scene.add(cg);
+            clouds.push(cg);
         });
 
         // ============================================================
@@ -772,8 +984,23 @@
         pinTopGeo.scale(1, 1 / Math.cos(PIN_TOP_TILT), 1);
         const pinSleeveHeight = 0.102;
         const pinSleeveGeo = new THREE.CylinderGeometry(PIN_RADIUS + 0.0009, PIN_RADIUS + 0.0009, pinSleeveHeight, 24, 1, true);
+        const pinSideMatCache = new Map();
+        const pinTopMatCache = new Map();
 
-        function createPin(num, x, z) {
+        function getPinSideMat(num) {
+            if (!pinSideMatCache.has(num)) {
+                pinSideMatCache.set(num, new THREE.MeshBasicMaterial({ map: createPinSideTexture(num) }));
+            }
+            return pinSideMatCache.get(num);
+        }
+        function getPinTopMat(num) {
+            if (!pinTopMatCache.has(num)) {
+                pinTopMatCache.set(num, new THREE.MeshBasicMaterial({ map: createPinTopTexture(num) }));
+            }
+            return pinTopMatCache.get(num);
+        }
+
+        function buildPinVisualGroup(num) {
             const group = new THREE.Group();
 
             // Slanted wooden cylinder body
@@ -790,23 +1017,22 @@
 
             // High-contrast wrap sleeve with large bold front & back numbers
             // Rotated -PI/2 so u=0.25 faces +Z (toward player) and u=0.75 faces -Z (back)
-            const sleeveMesh = new THREE.Mesh(
-                pinSleeveGeo,
-                new THREE.MeshBasicMaterial({ map: createPinSideTexture(num) })
-            );
+            const sleeveMesh = new THREE.Mesh(pinSleeveGeo, getPinSideMat(num));
             sleeveMesh.rotation.y = -Math.PI / 2;
             sleeveMesh.position.y = -0.010; // spans 2.65cm..12.85cm above ground, below front bevel
             group.add(sleeveMesh);
 
             // Flush beveled top face (authentic Mölkky angled cap, zero clipping)
-            const topCap = new THREE.Mesh(
-                pinTopGeo,
-                new THREE.MeshBasicMaterial({ map: createPinTopTexture(num) })
-            );
+            const topCap = new THREE.Mesh(pinTopGeo, getPinTopMat(num));
             topCap.position.set(0, PIN_HEIGHT / 2 - PIN_RADIUS * Math.tan(PIN_TOP_TILT) + 0.0008, 0);
             topCap.rotation.x = -Math.PI / 2 + PIN_TOP_TILT;
             group.add(topCap);
 
+            return group;
+        }
+
+        function createPin(num, x, z) {
+            const group = buildPinVisualGroup(num);
             scene.add(group);
 
             // Physics body
@@ -860,6 +1086,107 @@
         batonMesh.castShadow = true;
         batonMesh.receiveShadow = true;
         scene.add(batonMesh);
+
+        // Decorative side-lane scoreboard stands + mid-game skittles & batons
+        function addSideScoreboard(x, z, rotY, title, p1Score, p2Score) {
+            const c = document.createElement('canvas');
+            c.width = 256;
+            c.height = 176;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#203021';
+            ctx.fillRect(0, 0, 256, 176);
+            ctx.strokeStyle = '#d4a359';
+            ctx.lineWidth = 5;
+            ctx.strokeRect(8, 8, 240, 160);
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#f6cf7f';
+            ctx.font = 'bold 24px Inter, sans-serif';
+            ctx.fillText(title, 128, 44);
+            ctx.fillStyle = '#fde047';
+            ctx.font = 'bold 22px Inter, sans-serif';
+            ctx.fillText('P1', 76, 86);
+            ctx.fillStyle = '#e2e8f0';
+            ctx.fillText('P2', 180, 86);
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 46px Inter, sans-serif';
+            ctx.fillText(String(p1Score), 76, 138);
+            ctx.fillText(String(p2Score), 180, 138);
+            const tex = new THREE.CanvasTexture(c);
+            tex.colorSpace = THREE.SRGBColorSpace;
+
+            const g = new THREE.Group();
+            const standPost = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.045, 1.25, 8), postMat);
+            standPost.position.y = 0.625;
+            standPost.castShadow = true;
+            g.add(standPost);
+            const standFrame = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.68, 0.05), postMat);
+            standFrame.position.y = 1.25;
+            standFrame.castShadow = true;
+            g.add(standFrame);
+            const standFace = new THREE.Mesh(
+                new THREE.PlaneGeometry(0.88, 0.58),
+                new THREE.MeshBasicMaterial({ map: tex })
+            );
+            standFace.position.set(0, 1.25, 0.028);
+            g.add(standFace);
+            g.position.set(x, 0, z);
+            g.rotation.y = rotY;
+            scene.add(g);
+        }
+
+        function addStaticPin(num, x, z, yaw = 0, fallen = false) {
+            const p = buildPinVisualGroup(num);
+            if (fallen) {
+                p.rotation.order = 'YXZ';
+                p.rotation.y = yaw;
+                p.rotation.z = Math.PI / 2;
+                p.position.set(x, PIN_RADIUS + 0.002, z);
+            } else {
+                p.rotation.y = yaw;
+                p.position.set(x, PIN_HEIGHT / 2 + 0.001, z);
+            }
+            scene.add(p);
+        }
+
+        function addRestingBaton(x, z, yaw) {
+            const b = new THREE.Mesh(batonGeo, batonMat);
+            b.rotation.order = 'YXZ';
+            b.rotation.y = yaw;
+            b.rotation.z = Math.PI / 2;
+            b.position.set(x, BATON_RADIUS + 0.002, z);
+            b.castShadow = true;
+            b.receiveShadow = true;
+            scene.add(b);
+        }
+
+        function buildSideLaneGames() {
+            // Left lane (mid-game: scattered standing pins, 2 knocked over, baton near pins)
+            const lx = -SIDE_LANE_OFFSET;
+            addSideScoreboard(lx - 2.15, -2.8, 0.52, 'LANE 1', 28, 34);
+            [
+                [1, -0.32, -3.75, 0.15, false], [2, 0.42, -3.95, -0.25, true],
+                [3, -0.58, -4.35, 0.3, false],  [10, 0.05, -4.55, 0.05, false],
+                [4, 0.55, -4.40, -0.1, false],  [5, -0.78, -5.05, 0.4, false],
+                [11, -0.18, -5.20, 0.1, true],  [12, 0.25, -4.95, -0.2, false],
+                [6, 0.72, -5.30, 0.12, false],  [7, -0.45, -5.80, -0.05, false],
+                [9, 0.10, -5.95, 0.08, false],  [8, 0.52, -5.75, -0.18, false]
+            ].forEach(([num, dx, z, yaw, fallen]) => addStaticPin(num, lx + dx, z, yaw, fallen));
+            addRestingBaton(lx + 0.62, -3.45, 0.85);
+
+            // Right lane (mid-game: slightly spread further down-lane, baton ready near throwing line)
+            const rx = SIDE_LANE_OFFSET;
+            addSideScoreboard(rx + 2.15, -2.8, -0.52, 'LANE 3', 19, 41);
+            [
+                [1, -0.18, -4.15, -0.1, false], [2, 0.28, -4.25, 0.2, false],
+                [3, -0.46, -4.60, 0.1, false],  [10, 0.02, -4.70, 0.0, false],
+                [4, 0.50, -4.65, -0.15, false], [5, -0.62, -5.15, 0.3, false],
+                [11, -0.15, -5.05, 0.05, false],[12, 0.24, -5.25, -0.12, false],
+                [6, 0.66, -5.00, 0.45, true],   [7, -0.35, -5.65, -0.08, false],
+                [9, 0.12, -5.70, 0.14, false],  [8, 0.48, -5.55, -0.05, false]
+            ].forEach(([num, dx, z, yaw, fallen]) => addStaticPin(num, rx + dx, z, yaw, fallen));
+            addRestingBaton(rx - 0.38, 0.22, -0.42);
+        }
+        buildSideLaneGames();
 
         const batonBody = new CANNON.Body({
             mass: 0.56,
@@ -1509,6 +1836,12 @@
                 }
             } else {
                 updateAimLine();
+            }
+
+            // Gentle cloud drift
+            for (let i = 0; i < clouds.length; i++) {
+                clouds[i].position.x += dt * (0.18 + (i % 3) * 0.06);
+                if (clouds[i].position.x > 30) clouds[i].position.x = -30;
             }
 
             renderer.render(scene, camera);
