@@ -564,7 +564,23 @@
                 ctx.font = 'bold 58px Inter, sans-serif';
                 ctx.fillText(`${p1.score}`, 136, 174);
                 ctx.font = 'bold 22px Inter, sans-serif';
-                ctx.fillStyle = '#fda4af';
+                ctx.fillStyle = p1.misses > 0 ? '#fda4af' : '#cbd5e1';
+                ctx.fillText(`Misses: ${'X '.repeat(p1.misses) + '- '.repeat(Math.max(0, 3 - p1.misses))}`, 136, 205);
+
+                // P2 box
+                ctx.fillStyle = gameState.currentPlayer === 1 ? 'rgba(246, 207, 127, 0.22)' : 'rgba(255,255,255,0.05)';
+                ctx.fillRect(268, 76, 216, 145);
+                ctx.fillStyle = gameState.currentPlayer === 1 ? '#fde047' : '#e2e8f0';
+                ctx.font = 'bold 26px Inter, sans-serif';
+                ctx.fillText(p2.eliminated ? 'P2 (OUT)' : 'PLAYER 2', 376, 110);
+                ctx.fillStyle = '#ffffff';
+                ctx.font = 'bold 58px Inter, sans-serif';
+                ctx.fillText(`${p2.score}`, 376, 174);
+                ctx.font = 'bold 22px Inter, sans-serif';
+                ctx.fillStyle = p2.misses > 0 ? '#fda4af' : '#cbd5e1';
+                ctx.fillText(`Misses: ${'X '.repeat(p2.misses) + '- '.repeat(Math.max(0, 3 - p2.misses))}`, 376, 205);
+            }
+
             // Last throw reason / Game Over VR prompt
             if (gameState.phase === 'gameover') {
                 ctx.fillStyle = 'rgba(185, 28, 28, 0.90)';
@@ -795,12 +811,15 @@
                             const session = await navigator.xr.requestSession('immersive-vr', {
                                 optionalFeatures: ['local-floor', 'bounded-floor']
                             });
-                            renderer.xr.setSession(session);
+                            await renderer.xr.setSession(session);
                             vrButton.textContent = 'VR Active';
                             session.addEventListener('end', () => {
                                 vrButton.textContent = 'ENTER VR';
                                 isVRGrabbing = false;
                                 activeVRController = null;
+                                vrHistory.length = 0;
+                                camera.position.set(0, 1.55, 0.85);
+                                camera.lookAt(Math.sin(-aimYaw) * 4, 0.22, RACK_Z);
                             });
                         } catch (err) {
                             showToast('Could not start VR session');
@@ -850,7 +869,7 @@
                     }
                     return;
                 }
-                if (gameState.phase !== 'ready') return;
+                if (gameState.phase !== 'ready' || isVRGrabbing) return;
                 activeVRController = controller;
                 isVRGrabbing = true;
                 vrHistory.length = 0;
@@ -880,7 +899,8 @@
                     launchBaton(vx * 1.15, vy * 1.05 + 0.8, vz * 1.18);
                 } else {
                     // Gentle point-and-release fallback
-                    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(controller.quaternion).normalize();
+                    controller.getWorldQuaternion(tmpQuat);
+                    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(tmpQuat).normalize();
                     launchBaton(dir.x * 5.2, Math.max(2.1, dir.y * 4.5 + 2.4), dir.z * 5.8);
                 }
             };
@@ -1140,6 +1160,9 @@
             gameState.gameOverTitle = '';
             gameState.gameOverHint = '';
             gameState.gameOverTime = 0;
+            isVRGrabbing = false;
+            activeVRController = null;
+            vrHistory.length = 0;
             document.getElementById('end-modal').classList.add('hidden');
             document.getElementById('end-modal').classList.remove('flex');
             rackPins();
